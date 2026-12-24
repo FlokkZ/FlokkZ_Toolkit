@@ -4,6 +4,8 @@ local FIELDS = {
 	jump = {"jumpX", "jumpY", "jumpZ", "jumpHeight", "jumpSpeed", "jumpCurve", "jumpKeep", "jumpAfter", "jumpDone", "jumpLine"},
 	back = {"backPower", "jumpDone"},
 	sf = {"flyAngle", "flyPitch", "flySpeed", "flyOwn", "flyPower", "flyTurn", "turnPower", "jumpDone", "jumpLine"},
+	blow = {"blowFX", "blowFY", "blowFZ", "blowUX", "blowUY", "blowUZ", "blowDX", "blowDY", "blowDZ", "blowTurn", "blowDir", "blowPos", "blowDist", "blowTilt",
+		"blowEnds", "blowAX", "blowAY", "blowAZ", "blowBX", "blowBY", "blowBZ", "jumpDone", "jumpLine"},
 	tele = {"teleX", "teleY", "teleZ", "teleAngle", "teleKeep", "telePower", "teleDelay", "jumpDone", "jumpLine"},
 }
 local TYPES = {arrow = true, checkpoint = true, corona = true, cylinder = true, ring = true}

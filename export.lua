@@ -120,6 +120,60 @@ function SlowbugFix.getSettings(marker)
 end
 ]]
 
+local BLOW_HEADER = [[
+
+-- Written by the editor. This file is created again every time the map is saved, changes made here will be lost.
+-- So change Blow markers in the editor: press J on the marker.
+--
+-- turn = how many degrees the rotation may differ, checkDirection = check the driving direction as well (same limit),
+-- checkPosition, distance = how many m the car may be off the remembered line,
+-- front, roof, direction = remembered car: where its front and roof pointed and where it was driving,
+-- tilt = 1: the tube is tilted like the car (2 = the same, but higher), 0 = normal marker, color = color of the tilted tube,
+-- ends = offset of both ends of the tube from the marker if the tube goes from end to end (then distance does not count)
+
+local BlowMarkers = {}
+
+]]
+
+local BLOW_FOOTER = [[
+
+-- Invisible markers from the list above. The visible markers are in the .map
+local markers, list = {}, {}
+for _, blow in pairs(BlowMarkers) do
+	local x, y, z = unpack(blow.position)
+	local marker = createMarker(x, y, z, blow.type, blow.size, 0, 0, 0, 0)
+	setElementInterior(marker, blow.interior)
+	setElementDimension(marker, blow.dimension)
+	markers[marker] = blow
+	list[#list + 1] = marker
+end
+
+function BlowCheck.getMarkers()
+	return list
+end
+
+-- For tilted tubes the .map contains an upright marker, it is hidden here
+local function hideUpright()
+	for _, own in ipairs(list) do
+		if markers[own].tilt > 0 then
+			local x, y, z = getElementPosition(own)
+			for _, marker in ipairs(getElementsByType("marker", root, true)) do
+				if not markers[marker] and getMarkerType(marker) == "cylinder" and getDistanceBetweenPoints3D(x, y, z, getElementPosition(marker)) < 0.2 then
+					local r, g, b, alpha = getMarkerColor(marker)
+					if alpha > 0 then setMarkerColor(marker, r, g, b, 0) end
+				end
+			end
+		end
+	end
+end
+hideUpright()
+setTimer(hideUpright, 500, 0)
+
+function BlowCheck.getSettings(marker)
+	return markers[marker]
+end
+]]
+
 local function number(value)
 	return (string.format("%.4f", value):gsub("0+$", ""):gsub("%.$", ""))
 end
@@ -209,6 +263,28 @@ local function describeSf(index, element)
 	}, "\n")
 end
 
+local function describeBlow(index, element)
+	if not tonumber(getElementData(element, "blowTurn")) then return nil end
+	local get = reader(element)
+	local x, y, z = getElementPosition(element)
+	local look, place = describeMarker(element)
+	local tilt = getMarkerType(element) == "cylinder" and get("blowTilt", 1) or "0"
+	return table.concat({
+		string.format("BlowMarkers.Blow%d = {", index),
+		string.format("\tposition = {%s, %s, %s},", number(x), number(y), number(z)),
+		string.format("\tturn = %s, checkDirection = %s,", get("blowTurn", 60), tostring(get("blowDir", 1) == "1")),
+		string.format("\tcheckPosition = %s, distance = %s,", tostring(get("blowPos", 1) == "1"), get("blowDist", 5)),
+		string.format("\tfront = {%s, %s, %s},", get("blowFX", 0), get("blowFY", 1), get("blowFZ", 0)),
+		string.format("\troof = {%s, %s, %s},", get("blowUX", 0), get("blowUY", 0), get("blowUZ", 1)),
+		string.format("\tdirection = {%s, %s, %s},", get("blowDX", 0), get("blowDY", 1), get("blowDZ", 0)),
+		string.format("\ttilt = %s, color = {%d, %d, %d, %d},", tilt, getMarkerColor(element)),
+		tilt ~= "0" and get("blowEnds", 0) == "1" and string.format("\tends = {%s, %s, %s, %s, %s, %s},",
+			get("blowAX", 0), get("blowAY", 0), get("blowAZ", 0), get("blowBX", 0), get("blowBY", 0), get("blowBZ", 0)) or "\tends = nil,",
+		look, place,
+		"}\n",
+	}, "\n")
+end
+
 local SCRIPTS = {
 	{
 		signature = "-- JUMPTOOL JUMPS", -- the editor recognizes its own file by this, also in older maps
@@ -234,6 +310,12 @@ local SCRIPTS = {
 		files = {"sf.lua", "sf_auto.lua"},
 		runtime = "sf_runtime_c.lua",
 		header = SF_HEADER, footer = SF_FOOTER, describe = describeSf,
+	},
+	{
+		signature = "-- FLOKKZ TOOLKIT BLOW",
+		files = {"blow.lua", "blow_auto.lua"},
+		runtime = "blow_runtime_c.lua",
+		header = BLOW_HEADER, footer = BLOW_FOOTER, describe = describeBlow,
 	},
 }
 

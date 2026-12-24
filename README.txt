@@ -1,10 +1,10 @@
 ===============================================================================
- FlokkZ Toolkit 1.3.1
+ FlokkZ Toolkit 1.4.0
  Mapping tool for the MTA:SA map editor
  by FlokkZ
 ===============================================================================
 
-Four functions for DM / race maps in one window. Place a marker, adjust it with
+Five functions for DM / race maps in one window. Place a marker, adjust it with
 sliders, save the map. The scripts are written into your map automatically,
 no Lua knowledge needed.
 
@@ -14,6 +14,8 @@ no Lua knowledge needed.
   TELEPORT   The marker moves the car to another place.
   SF         Slowbug fix. The marker brings the car back to a recorded
              flight path, and to the recorded rotation if you want.
+  BLOW       Blows up cars that go through very differently than you did, for
+             example forwards instead of backwards.
 
 
 CONTENTS
@@ -26,11 +28,13 @@ CONTENTS
   7. Backwards
   8. Teleport
   9. SF (slowbug fix)
- 10. Testing and saving
- 11. Settings in the code
- 12. Troubleshooting
- 13. Uninstalling
- 14. Updates
+ 10. Blow
+ 11. Testing and saving
+ 12. Settings in the code
+ 13. Troubleshooting
+ 14. Uninstalling
+ 15. Updates
+ 16. Credits
 
 
 -------------------------------------------------------------------------------
@@ -104,10 +108,12 @@ In the editor:
   Hold Shift         Use the camera position, for points in the air
   Double click       Open a marker (click on the start marker)
   F                  Cursor on/off (default key of the editor)
+  Del                Delete a Blow tube: aim at its buttons or open its menu
 
 While driving in a test:
   Num 1              Place an SF point with your current flight path
-  Num 3              Delete the last SF point placed this way
+  Num 2              Place a Blow marker that remembers how your car drives
+  Num 3              Delete the last SF point or Blow marker placed this way
 
 
 -------------------------------------------------------------------------------
@@ -235,7 +241,47 @@ New points use the settings you changed last.
 
 
 -------------------------------------------------------------------------------
-10. TESTING AND SAVING
+10. BLOW
+-------------------------------------------------------------------------------
+
+Drive the spot the way it is meant to be driven and press Num 2. The marker
+remembers the rotation and the driving direction of your car. Whoever goes
+through very differently explodes, for example forwards instead of backwards.
+J also places a Blow marker in the editor, using the direction of your camera.
+
+Tab "Detection"
+  Degrees      How far the rotation may differ. 60 is a good start, 180 = the
+               rotation does not matter.
+  Check driving direction, too
+               The driving direction may not differ more than this either.
+  Check distance to the line, too
+               How many meters a car may be off your line. Does not count for
+               tubes, there any lane is fine.
+  Turn car around
+               Swaps forwards and backwards.
+
+Tubes: block a whole track
+  Choose the type Cylinder or Checkpoint in the tab "Marker". It turns into a
+  tube that lies across the track from edge to edge, also on wallrides. It
+  triggers along its whole length, for as long as a car touches it. So landing
+  the wrong way or spinning inside the tube counts, too.
+
+  Change it directly in the map:
+    Orange dots   Hold and drag to move one end in any direction. With Shift it
+                  stays on the track.
+    - and +       Thinner and thicker. Hold for more.
+    Pencil        Click = open the menu, hold and drag = move the whole tube.
+    Del           Delete the tube while aiming at one of these buttons.
+
+  "Tilted tube" in the tab "Marker" switches back to a normal upright marker.
+  With Line turned off in the list, dots and buttons are hidden, too.
+
+In the quick test the chat tells you what the marker measured. This makes it
+easy to find the right limit.
+
+
+-------------------------------------------------------------------------------
+11. TESTING AND SAVING
 -------------------------------------------------------------------------------
 
 The markers work in the quick test of the editor and in the full map test.
@@ -248,6 +294,7 @@ its meta.xml. Only files that are needed are created:
     backwards.lua
     teleport.lua
     sf.lua
+    blow.lua
 
   - The files are created again on every save. Do not edit them by hand, change
     the marker in the editor instead.
@@ -257,7 +304,7 @@ its meta.xml. Only files that are needed are created:
 
 
 -------------------------------------------------------------------------------
-11. SETTINGS IN THE CODE
+12. SETTINGS IN THE CODE
 -------------------------------------------------------------------------------
 
 Keys, default sizes and default colors are at the top of
@@ -265,7 +312,8 @@ FlokkZ_Toolkit_Pub/client.lua in the CONFIG table:
 
     KEY          Key for placing markers         ("j")
     DRIVE_KEY    Place an SF point while driving ("num_1")
-    UNDO_KEY     Delete the last SF point        ("num_3")
+    BLOW_KEY     Place a Blow marker while driving ("num_2")
+    UNDO_KEY     Delete the last of these markers  ("num_3")
     *_COLOR      Default color as #RRGGBBAA
     *_SIZE       Default marker size
 
@@ -273,7 +321,7 @@ Restart the resource afterwards:  restart FlokkZ_Toolkit_Pub
 
 
 -------------------------------------------------------------------------------
-12. TROUBLESHOOTING
+13. TROUBLESHOOTING
 -------------------------------------------------------------------------------
 
 J does nothing
@@ -298,12 +346,17 @@ A marker cannot be selected
 A marker triggers on the wrong track
   - Checkpoint and Cylinder work at any height. Use Corona, Ring or Arrow.
 
-Num 1 does nothing
+A car does not explode in a Blow marker
+  - Save the map again, then test. The map uses the settings of the last save.
+  - Another tool may prevent explosions, for example a TAS tool that warps you
+    back instead.
+
+Num 1 or Num 2 does nothing
   - Num Lock has to be on, and you have to be driving at least 10 km/h.
 
 
 -------------------------------------------------------------------------------
-13. UNINSTALLING
+14. UNINSTALLING
 -------------------------------------------------------------------------------
 
 Stop the tool, delete the folder FlokkZ_Toolkit_Pub and remove its line from
@@ -313,7 +366,7 @@ Maps you have already saved keep working.
 
 
 -------------------------------------------------------------------------------
-14. UPDATES
+15. UPDATES
 -------------------------------------------------------------------------------
 
 The toolkit looks for a new version when it starts and once a day. If there is
@@ -325,14 +378,14 @@ In the server console type it without the slash. The toolkit downloads the new
 files and restarts itself. Your markers stay in the map. If something goes
 wrong with the download, nothing is changed.
 
-Your own changes in the CONFIG table (chapter 11) are overwritten by an update,
+Your own changes in the CONFIG table (chapter 12) are overwritten by an update,
 so write them down first.
 
 All versions:  https://github.com/FlokkZ/FlokkZ_Toolkit/releases
 
 
 -------------------------------------------------------------------------------
-15. CREDITS
+16. CREDITS
 -------------------------------------------------------------------------------
 
 Idea, design and testing:  FlokkZ
