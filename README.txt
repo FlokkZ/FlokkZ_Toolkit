@@ -1,5 +1,5 @@
 ===============================================================================
- FlokkZ Toolkit 1.3.0
+ FlokkZ Toolkit 1.3.1
  Mapping tool for the MTA:SA map editor
  by FlokkZ
 ===============================================================================
@@ -287,8 +287,9 @@ The map contains no jump.lua, sf.lua, ...
   - The tool has to be running while you save.
   - Look for messages in the server console.
 
-"One step is missing: the toolkit may not write into your maps yet."
-  - Type the command from the message, then save the map again.
+"One step is missing" (big notice on the screen)
+  - Type the command from the notice, then save the map again. Until then a map
+    test uses old values, for example an old target or speed.
 
 A marker cannot be selected
   - It is locked. Double click it and choose "Edit", or turn off Lock in the

@@ -9,9 +9,21 @@ local function isAllowed()
 	return hasObjectPermissionTo(getThisResource(), RIGHT, false)
 end
 
+local permissionTimer
 local function showHowToAllow(player)
+	local command = "aclrequest allow " .. getResourceName(getThisResource()) .. " all"
 	outputChatBox("#FFA500[Toolkit] #FFFFFFOne step is missing: the toolkit may not write into your maps yet.", player, 255, 255, 255, true)
-	outputChatBox("#FFA500[Toolkit] #FFFFFFType this into the console (F8) as admin: #FFA500aclrequest allow " .. getResourceName(getThisResource()) .. " all", player, 255, 255, 255, true)
+	outputChatBox("#FFA500[Toolkit] #FFFFFFType this into the console (F8) as admin: #FFA500" .. command, player, 255, 255, 255, true)
+	triggerClientEvent(player, "toolkit:permission", resourceRoot, command)
+	-- Take the notice away as soon as the command was entered
+	if permissionTimer then return end
+	permissionTimer = setTimer(function()
+		if not isAllowed() then return end
+		killTimer(permissionTimer)
+		permissionTimer = nil
+		triggerClientEvent(root, "toolkit:permission", resourceRoot, false)
+		outputChatBox("#FFA500[Toolkit] #FFFFFFAll set. Save the map again so that it gets the current values.", root, 255, 255, 255, true)
+	end, 2000, 0)
 end
 
 local function readFile(path)
