@@ -1,11 +1,12 @@
 # FlokkZ Toolkit
 
-Mapping tool for the MTA:SA map editor. Four functions for DM / race maps in one window, no Lua knowledge needed. The scripts are written into your map automatically when you save it.
+Mapping tool for the MTA:SA map editor. Five functions for DM / race maps in one window, no Lua knowledge needed. The scripts are written into your map automatically when you save it.
 
 - **Jump:** the car flies from a marker to a target you choose. Height, speed, curves and the speed after landing can be adjusted.
 - **Backwards:** the marker shoots the car back to where it came from.
 - **Teleport:** the marker moves the car to another place.
 - **SF:** slowbug fix. The marker brings the car back to a recorded flight path and, if you want, to the recorded rotation.
+- **Blow:** blows up cars that go through very differently than you did, for example forwards instead of backwards. As a tube it can block a whole track, even on wallrides.
 
 ## Installation
 
