@@ -1,0 +1,342 @@
+===============================================================================
+ FlokkZ Toolkit 1.3.0
+ Mapping tool for the MTA:SA map editor
+ by FlokkZ
+===============================================================================
+
+Four functions for DM / race maps in one window. Place a marker, adjust it with
+sliders, save the map. The scripts are written into your map automatically,
+no Lua knowledge needed.
+
+  JUMP       The car flies from a marker to a target you choose.
+             Height, speed and even curves can be adjusted.
+  BACKWARDS  The marker shoots the car back to where it came from.
+  TELEPORT   The marker moves the car to another place.
+  SF         Slowbug fix. The marker brings the car back to a recorded
+             flight path, and to the recorded rotation if you want.
+
+
+CONTENTS
+  1. Requirements
+  2. Installation
+  3. Quick start
+  4. Keys
+  5. The window
+  6. Jump
+  7. Backwards
+  8. Teleport
+  9. SF (slowbug fix)
+ 10. Testing and saving
+ 11. Settings in the code
+ 12. Troubleshooting
+ 13. Uninstalling
+ 14. Updates
+
+
+-------------------------------------------------------------------------------
+1. REQUIREMENTS
+-------------------------------------------------------------------------------
+
+  - MTA:SA 1.6 or newer (server and client)
+  - The MTA map editor ([editor]) on your server
+  - Access to the resources folder of that server
+
+Players who play your finished map do NOT need this tool. Everything the map
+needs is inside the map itself.
+
+
+-------------------------------------------------------------------------------
+2. INSTALLATION
+-------------------------------------------------------------------------------
+
+1. Copy the folder "FlokkZ_Toolkit_Pub" into the resources folder of your
+   server:   server/mods/deathmatch/resources/
+
+2. Type these three lines into the server console, or as admin into the
+   console in the game (F8):
+
+      refresh
+      aclrequest allow FlokkZ_Toolkit_Pub all
+      start FlokkZ_Toolkit_Pub
+
+Done. A message starting with [Toolkit] appears in the chat.
+
+The second line is needed only once. It allows the tool to write its scripts
+into your maps when you save them, to look for updates on GitHub and to restart
+itself after an update. The editor itself is not changed.
+
+After a server restart, start the tool again with the third line. To start it
+automatically with the server, add this line to mtaserver.conf:
+      <resource src="FlokkZ_Toolkit_Pub" startup="1" protected="0" />
+
+You used version 1.0.0 before? The file flokkz_toolkit.lua in editor_main and
+its line in the meta.xml of editor_main are not needed anymore. You can remove
+both.
+
+-------------------------------------------------------------------------------
+3. QUICK START
+-------------------------------------------------------------------------------
+
+Your first jump:
+  1. Open the editor and a map.
+  2. Aim at the spot where the jump should start and press J.
+  3. Aim at the spot where the car should land and left click.
+  4. The window opens. Set height and speed. The line in the map shows the
+     flight path.
+  5. Click "Done" and save the map.
+
+Your first SF point:
+  1. Start a test and drive the slowbug spot.
+  2. Press Num 1 at the moment when your flight is perfect.
+  3. Drive it again. Whoever hits the marker gets your flight path.
+
+
+-------------------------------------------------------------------------------
+4. KEYS
+-------------------------------------------------------------------------------
+
+In the editor:
+  J                  Place a marker for the open main tab (Jump, Backwards, ...)
+                     Aiming at an existing marker opens it instead
+  Ctrl + J           Open the window with the list (also: /toolkit or /jumps)
+  Left click         Set the target (Jump and Teleport)
+  Right click        Cancel choosing the target
+  Hold Shift         Use the camera position, for points in the air
+  Double click       Open a marker (click on the start marker)
+  F                  Cursor on/off (default key of the editor)
+
+While driving in a test:
+  Num 1              Place an SF point with your current flight path
+  Num 3              Delete the last SF point placed this way
+
+
+-------------------------------------------------------------------------------
+5. THE WINDOW
+-------------------------------------------------------------------------------
+
+The main tabs at the top select the function. They also decide what J places.
+Drag the title bar to move the window.
+
+Tab "Marker" (every function)
+  Size, type (Arrow, Checkpoint, Corona, Cylinder, Ring), visibility and color.
+  Invisible markers still work. The editor shows them with a white ring.
+  Checkpoint and Cylinder trigger at ANY height, even on a track above them.
+  Use a different type if tracks cross each other.
+
+Tab "Target" (Jump and Teleport)
+  Type in coordinates or use - and +. You can also grab the target in the map
+  with the mouse and move it.
+
+Tab "List" (every function)
+  All markers of this function in the map.
+  Lock       On = the marker is protected. It cannot be selected, moved or
+             deleted by accident.
+  Line       Shows or hides the flight path in the editor.
+  Teleport   "Go" moves your camera to the marker.
+
+Buttons at the bottom
+  Done             Close the window. Changes apply immediately, there is
+                   nothing to confirm.
+  New target       Choose a completely new target (Jump and Teleport).
+  Edit             Unlock a locked marker.
+  Discard changes  Go back to the state before the last unlock. Only visible
+                   if the marker has been locked and unlocked before.
+
+
+-------------------------------------------------------------------------------
+6. JUMP
+-------------------------------------------------------------------------------
+
+Tab "Jump"
+  Height       Peak of the flight above the higher end of the jump, in meters.
+  Speed        Speed of the flight in km/h.
+  Automatic    On = the speed results from height and gravity. This is the
+               normal, natural looking jump.
+  Restore entry speed after landing
+               The car continues at the speed it had when it hit the marker.
+  Set the speed after landing
+               The car continues at the speed you choose here. Example: enter
+               at 150 km/h, continue at 200 km/h after the jump. Only one of
+               the two landing options can be on.
+  Boost without jump
+               Only one push towards the target, no flight path. The car is
+               free right after it. Only the direction of the target matters.
+
+Tab "Curve"
+  Bends the flight path to the left (minus) or right (plus). The car turns
+  along with the curve.
+
+The flight is calculated from the real position of the car, so everyone lands
+at the target. If a car hits something on the way, the jump ends and the car
+flies on normally.
+
+
+-------------------------------------------------------------------------------
+7. BACKWARDS
+-------------------------------------------------------------------------------
+
+Tab "Push"
+  Strength     Speed afterwards in percent of the entry speed.
+               100 = same speed, below = slower, above = faster.
+
+The car does not turn around, it flies back facing the same way.
+
+
+-------------------------------------------------------------------------------
+8. TELEPORT
+-------------------------------------------------------------------------------
+
+Place the start with J, then set the target with a left click. The car faces
+the direction you were looking in when you set the target.
+
+Tab "Arrival"
+  Facing direction     Direction of the car at the target in degrees.
+                       0 = north, 90 = west.
+  Face where the camera looks now
+                       Takes over the direction of your camera.
+  Keep the direction from entering
+                       The car keeps facing the way it entered the marker.
+  Speed at the target  In percent of the entry speed. 0 = the car stands still.
+  Delay                Seconds the car waits in the marker first. 0 = instant.
+
+If the target is far away, the car may wait there for up to one second until
+the track around it is loaded. Otherwise it would fall through.
+
+
+-------------------------------------------------------------------------------
+9. SF (SLOWBUG FIX)
+-------------------------------------------------------------------------------
+
+Drive in a test and press Num 1. The tool records direction, slope, speed and
+rotation of your car and places a marker just ahead of you. Everyone who hits
+this marker is brought back to the recorded flight path, on every single hit.
+
+J also places an SF point in the editor. It uses the direction of your camera
+at 200 km/h.
+
+Tab "Flight path"
+  Correction   For cars that arrive too far left or right (in the air also too
+               high or too low).
+               100 = instantly on the exact flight path
+               50  = half of the deviation is corrected within half a second
+               0   = no correction
+  Speed afterwards
+               Speed after the marker in km/h.
+  Keep own speed
+               Only the direction is corrected, everyone keeps their own speed.
+
+Tab "Rotation"
+  Correct rotation (turn velocity)
+               Off by default. On = the rotation of the car is set as well.
+  Strength     Left = as fast as recorded, further right = stronger.
+               Far right = the car snaps into exactly the recorded rotation.
+
+New points use the settings you changed last.
+
+
+-------------------------------------------------------------------------------
+10. TESTING AND SAVING
+-------------------------------------------------------------------------------
+
+The markers work in the quick test of the editor and in the full map test.
+SF points placed during a full test work immediately, too. Save the map
+afterwards in the editor so they are kept.
+
+When you save the map, the toolkit writes these files into it and adds them to
+its meta.xml. Only files that are needed are created:
+    jump.lua
+    backwards.lua
+    teleport.lua
+    sf.lua
+
+  - The files are created again on every save. Do not edit them by hand, change
+    the marker in the editor instead.
+  - Delete the last marker of a function and its file is removed on saving.
+  - If your map already has its own file with one of these names, it is left
+    alone. The tool then uses a second name, for example jump_auto.lua.
+
+
+-------------------------------------------------------------------------------
+11. SETTINGS IN THE CODE
+-------------------------------------------------------------------------------
+
+Keys, default sizes and default colors are at the top of
+FlokkZ_Toolkit_Pub/client.lua in the CONFIG table:
+
+    KEY          Key for placing markers         ("j")
+    DRIVE_KEY    Place an SF point while driving ("num_1")
+    UNDO_KEY     Delete the last SF point        ("num_3")
+    *_COLOR      Default color as #RRGGBBAA
+    *_SIZE       Default marker size
+
+Restart the resource afterwards:  restart FlokkZ_Toolkit_Pub
+
+
+-------------------------------------------------------------------------------
+12. TROUBLESHOOTING
+-------------------------------------------------------------------------------
+
+J does nothing
+  - Is FlokkZ_Toolkit_Pub running? Check with /toolkit.
+  - You have to be in the editor, not in a test and not in a vehicle.
+  - Another tool may use the same key. Change KEY in the CONFIG table.
+
+The map contains no jump.lua, sf.lua, ...
+  - Type   aclrequest allow FlokkZ_Toolkit_Pub all   as admin and save the map
+    again.
+  - The tool has to be running while you save.
+  - Look for messages in the server console.
+
+"One step is missing: the toolkit may not write into your maps yet."
+  - Type the command from the message, then save the map again.
+
+A marker cannot be selected
+  - It is locked. Double click it and choose "Edit", or turn off Lock in the
+    list.
+
+A marker triggers on the wrong track
+  - Checkpoint and Cylinder work at any height. Use Corona, Ring or Arrow.
+
+Num 1 does nothing
+  - Num Lock has to be on, and you have to be driving at least 10 km/h.
+
+
+-------------------------------------------------------------------------------
+13. UNINSTALLING
+-------------------------------------------------------------------------------
+
+Stop the tool, delete the folder FlokkZ_Toolkit_Pub and remove its line from
+mtaserver.conf if you added one.
+
+Maps you have already saved keep working.
+
+
+-------------------------------------------------------------------------------
+14. UPDATES
+-------------------------------------------------------------------------------
+
+The toolkit looks for a new version when it starts and once a day. If there is
+one, admins see a message in the chat. Install it as admin with:
+
+      /toolkitupdate
+
+In the server console type it without the slash. The toolkit downloads the new
+files and restarts itself. Your markers stay in the map. If something goes
+wrong with the download, nothing is changed.
+
+Your own changes in the CONFIG table (chapter 11) are overwritten by an update,
+so write them down first.
+
+All versions:  https://github.com/FlokkZ/FlokkZ_Toolkit/releases
+
+
+-------------------------------------------------------------------------------
+15. CREDITS
+-------------------------------------------------------------------------------
+
+Idea, design and testing:  FlokkZ
+SF (slowbug fix):          based on the idea of the original SF tool by krzy
+Programming help:          Claude (AI assistant by Anthropic)
+
+Font: Noto Sans by The Noto Project Authors, licensed under the SIL Open Font
+License 1.1 (https://openfontlicense.org).

@@ -1,0 +1,40 @@
+<meta>
+	<info name="FlokkZ Toolkit" author="FlokkZ" version="1.3.0" type="script" description="Mapping functions for the MTA map editor in one window: Jump, Backwards, Teleport and SF" />
+	<min_mta_version client="1.6.0" server="1.6.0" />
+
+	<script src="server.lua" type="server" />
+	<script src="export.lua" type="server" />
+	<script src="save.lua" type="server" />
+	<script src="update.lua" type="server" />
+	<export function="getMapScripts" type="server" />
+	<file src="white.png" />
+	<file src="font/NotoSans-Regular.ttf" />
+	<file src="font/NotoSans-Bold.ttf" />
+	<file src="img/clear.png" />
+	<file src="img/pill.png" />
+	<file src="img/knob14.png" />
+	<file src="img/knob16.png" />
+	<file src="img/tl6.png" />
+	<file src="img/tr6.png" />
+	<file src="img/bl6.png" />
+	<file src="img/br6.png" />
+	<file src="img/tl10.png" />
+	<file src="img/tr10.png" />
+	<file src="img/bl10.png" />
+	<file src="img/br10.png" />
+
+	<script src="jump_runtime_c.lua" type="client" cache="false" />
+	<script src="backwards_runtime_c.lua" type="client" cache="false" />
+	<script src="teleport_runtime_c.lua" type="client" cache="false" />
+	<script src="sf_runtime_c.lua" type="client" cache="false" />
+	<script src="client.lua" type="client" cache="false" />
+	<script src="skin_c.lua" type="client" cache="false" />
+	<script src="panel_c.lua" type="client" cache="false" />
+
+	<!-- Needed to write the scripts into your maps and to install updates. Allow it once: aclrequest allow FlokkZ_Toolkit_Pub all -->
+	<aclrequest>
+		<right name="general.ModifyOtherObjects" access="true" />
+		<right name="function.fetchRemote" access="true" />
+		<right name="function.restartResource" access="true" />
+	</aclrequest>
+</meta>
