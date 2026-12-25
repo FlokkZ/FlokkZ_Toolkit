@@ -1,4 +1,5 @@
--- The window: one main tab per function at the top (Jump, Backwards, Teleport, SF, Blow), below it the tabs of that function
+-- The window: one main tab per function at the top (Jump, Backwards, Teleport, SF, Blow, Writing), below it the tabs of that function.
+-- The content of Writing is in text_panel_c.lua
 
 Panel = {}
 
@@ -11,11 +12,12 @@ local MIN_TURN, MAX_TURN = 5, 180                         -- Blow: allowed diffe
 local MIN_DIST, MAX_DIST, SLIDER_DIST = 0.5, 100, 20      -- Blow: allowed distance in m, right end of the slider
 local MAX_DELAY, SLIDER_DELAY = 60, 10                   -- duration in s: limit when typing, right end of the slider
 local TYPE_BUTTONS = {{"arrow", "Arrow", 58}, {"checkpoint", "Checkpoint", 90}, {"corona", "Corona", 66}, {"cylinder", "Cylinder", 70}, {"ring", "Ring", 48}}
+local FEEL_LOW, FEEL_HIGH = 0.8, 1.25                     -- this much gravity during the flight still feels normal (1 = 100 %)
 local TARGET_STEP = 0.5                                  -- m per click on - or +
 local CLICK_DELAY = 300                                  -- ms after opening in which clicks do not count
 local CAMERA_MODE, CURSOR_MODE = 1, 2                    -- same as in editor_main
 
--- target, look, lists, tabs, listTabs, kindTabs: one entry per function (jump, back, tele, sf, blow). stop uses those of jump, but has its own look
+-- target, look, lists, tabs, listTabs, kindTabs: one entry per function (jump, back, tele, sf, blow). stop and boost use those of jump, but have their own look
 local gui = {target = {}, look = {}, lists = {}, tabs = {}, listTabs = {}, kindTabs = {}, heights = {}, firstTabs = {}}
 local inputs = {}      -- everything that is grayed out for a locked jump
 local openedAt = 0
@@ -131,6 +133,9 @@ local function refreshLock(jump)
 	guiSetVisible(gui.retarget, KINDS[Jumps.kind].target == true)
 	guiSetVisible(gui.unlock, jump ~= nil and locked) -- locking is done in the list
 	guiSetVisible(gui.revert, not locked and jump.saved ~= nil)
+	local tilt = jump and (gui.look[jump.kind] or {}).tilt
+	if tilt and not Jumps.isFlat(jump.type) then guiSetEnabled(tilt, false) end
+	Panel.refreshFeel(jump)
 	if not jump then
 		guiSetText(gui.info, string.format("No marker open. J places a new one (%s),\nor click \"Go\" in the list.", KINDS[Jumps.kind].name))
 	end
@@ -179,7 +184,7 @@ local function refreshList()
 		if jump == Jumps.edit then cell(widget.name, entry.name, 255, 165, 0) else cell(widget.name, entry.name, 255, 255, 255) end
 		if jump.jumpDone == 1 then cell(widget.lock, "On", 255, 90, 90) else cell(widget.lock, "Off", 150, 150, 150) end
 		if widget.line then
-			if jump.kind == "stop" then cell(widget.line, "-", 150, 150, 150) elseif jump.jumpLine == 1 then cell(widget.line, "On", 90, 220, 90) else cell(widget.line, "Off", 150, 150, 150) end
+			if not jump.jumpLine then cell(widget.line, "-", 150, 150, 150) elseif jump.jumpLine == 1 then cell(widget.line, "On", 90, 220, 90) else cell(widget.line, "Off", 150, 150, 150) end
 		end
 		cell(widget.teleport, "Go", 90, 180, 255)
 		guiGridListSetItemData(widget.list, row, widget.name, jump.marker)
@@ -197,7 +202,7 @@ local function onListClick(widget)
 	if column == widget.lock then
 		Jumps.setLocked(jump, jump.jumpDone ~= 1)
 	elseif widget.line and column == widget.line then
-		if jump.kind == "stop" then return end -- no target, no line
+		if not jump.jumpLine then return end -- no target, no line
 		Jumps.setLine(jump, jump.jumpLine ~= 1)
 	elseif column == widget.teleport then
 		return Jumps.teleport(marker)
@@ -222,11 +227,30 @@ end
 
 local function refreshBackwards(jump, skip)
 	updating = true
-	if skip ~= gui.power then setText(gui.power, number(jump.backPower)) end
-	if skip ~= gui.powerBar then setBar(gui.powerBar, powerToSlider(jump.backPower)) end
+	local same = jump.backOwn == 1 and jump.backPower == 100
+	if skip ~= gui.backSpeed then setText(gui.backSpeed, number(jump.backSpeed)) end
+	if skip ~= gui.backSpeedBar then setBar(gui.backSpeedBar, speedToSlider(jump.backSpeed)) end
+	guiCheckBoxSetSelected(gui.backOwn, same)
 	refreshLook(jump, skip)
 	refreshLock(jump)
-	guiSetText(gui.info, string.format("Enter at 200 km/h,\nget shot back at %.0f km/h.", 200 * jump.backPower / 100))
+	if same then
+		guiSetEnabled(gui.backSpeed, false)
+		guiSetEnabled(gui.backSpeedBar, false)
+	end
+	guiSetText(gui.info, same and "Enter at 100 km/h,\nget shot back at 100 km/h."
+		or jump.backOwn == 1 and string.format("Older marker: still %.0f %% of the entry speed.\nSet a speed to use km/h instead.", jump.backPower)
+		or string.format("Everyone is shot back at %.0f km/h,\nno matter how fast they enter.", jump.backSpeed))
+	updating = false
+end
+
+local function refreshBoost(jump, skip)
+	updating = true
+	if skip ~= gui.boostSpeed then setText(gui.boostSpeed, number(jump.boostSpeed)) end
+	if skip ~= gui.boostSpeedBar then setBar(gui.boostSpeedBar, speedToSlider(jump.boostSpeed)) end
+	refreshLook(jump, skip)
+	refreshLock(jump)
+	guiSetText(gui.info, jump.boostFixed == 1 and string.format("Everyone continues at %.0f km/h.\nFaster cars are not slowed down.", jump.boostSpeed)
+		or string.format("Older marker: still +%.0f km/h.\nSet a speed to use it directly.", jump.boostAdd))
 	updating = false
 end
 
@@ -295,7 +319,8 @@ local function refreshSf(jump, skip)
 		guiSetEnabled(gui.turnPower, false)
 		guiSetEnabled(gui.turnPowerBar, false)
 	end
-	guiSetText(gui.info, jump.flyPower >= 100 and "Too far left or right:\nthe car is instantly back on the exact flight path."
+	guiSetText(gui.info, jump.flyPower > 0 and Jumps.isTilted(jump) and "Tube: direction and speed are corrected,\nthe car stays in its lane."
+		or jump.flyPower >= 100 and "Too far left or right:\nthe car is instantly back on the exact flight path."
 		or jump.flyPower <= 0 and "The flight path is not corrected."
 		or string.format("Too far left or right:\n%.0f %% of the deviation is corrected smoothly.", jump.flyPower))
 	updating = false
@@ -326,9 +351,14 @@ end
 -- skip = field that is being typed in
 function Panel.refresh(skip)
 	local jump = Jumps.edit
+	if Jumps.kind == "text" then
+		for _, element in ipairs(inputs) do guiSetEnabled(element, false) end
+		return TextPanel.refresh(skip)
+	end
 	refreshList()
 	if not jump then return refreshLock(nil) end
 	if jump.kind == "stop" then return refreshStop(jump, skip) end
+	if jump.kind == "boost" then return refreshBoost(jump, skip) end
 	if jump.kind == "back" then return refreshBackwards(jump, skip) end
 	if jump.kind == "tele" then return refreshTeleport(jump, skip) end
 	if jump.kind == "sf" then return refreshSf(jump, skip) end
@@ -376,10 +406,51 @@ function Panel.refresh(skip)
 
 	-- Angle between the straight line and the direction at landing
 	local angle = math.deg(math.atan2(4 * math.abs(jump.jumpCurve), math.max(flight.distance, 1)))
-	guiSetText(gui.curveInfo, boost and "Der Boost geht immer geradeaus." or jump.jumpCurve == 0 and "Straight. Move the slider for a curve."
-		or string.format("Curve to the %s, landing %.0f° to the %s.", jump.jumpCurve > 0 and "right" or "left",
-			angle, jump.jumpCurve > 0 and "left" or "right"))
+	guiSetText(gui.curveInfo, boost and "The boost always goes straight." or jump.jumpCurve == 0 and "Straight. Move the slider for a curve."
+		or string.format("Curve to the %s, landing %.0f° to the %s.", jump.jumpCurve > 0 and "Right" or "Left",
+			angle, jump.jumpCurve > 0 and "Left" or "Right"))
 	updating = false
+end
+
+-- How the jump feels: gravity during the flight compared to the normal one (1 = as usual)
+local function getFeel(jump, height)
+	local flight = Jumps.getFlight(height and setmetatable({jumpHeight = height}, {__index = jump}) or jump)
+	return flight.g / math.max(JumpFlight.getGravity(), 0.5)
+end
+
+-- Closest height that makes the jump feel normal at the set speed. nil = no sensible one
+local function findNormalHeight(jump)
+	local current, low = jump.jumpHeight, getFeel(jump) < 1
+	local limit = clamp(current * 4, 20, SLIDER_HEIGHT)
+	local start = math.floor(current * 2 + 0.5) / 2
+	for step = 0, math.max(limit, start), 0.5 do
+		for sign = 1, -1, -2 do
+			local height = start + step * sign
+			if height >= 0 and (height <= limit or sign < 0) then
+				local feel = getFeel(jump, height)
+				if math.abs(feel - 1) < 0.03 or (feel < 1) ~= low then
+					return feel > FEEL_LOW and feel < FEEL_HIGH and height or nil
+				end
+			end
+		end
+	end
+end
+
+function Panel.refreshFeel(jump)
+	if not jump or jump.kind ~= "jump" or jump.jumpHeight < 0 then return guiSetText(gui.feel, "") end
+	local feel = getFeel(jump)
+	if feel > FEEL_LOW and feel < FEEL_HIGH then
+		guiLabelSetColor(gui.feel, 90, 220, 90)
+		return guiSetText(gui.feel, "Normal jump")
+	end
+	local ways = {}
+	local height = findNormalHeight(jump)
+	if height then ways[1] = number(height) .. " m" end
+	-- At the same height the speed that "Automatic" uses fits
+	local speed = math.floor(Jumps.getFlight(setmetatable({jumpSpeed = 0}, {__index = jump})).kmh + 0.5)
+	if speed >= MIN_SPEED and speed <= MAX_SPEED then ways[#ways + 1] = speed .. " km/h" end
+	if feel < 1 then guiLabelSetColor(gui.feel, 90, 180, 255) else guiLabelSetColor(gui.feel, 255, 90, 90) end
+	guiSetText(gui.feel, (feel < 1 and "Floats" or "Drops fast") .. (#ways > 0 and ", normal: " .. table.concat(ways, " or ") or ""))
 end
 
 local function setHeight(value, from)
@@ -440,9 +511,15 @@ local function setColor(r, g, b, from)
 	Panel.refresh(from)
 end
 
-local function setPower(value, from)
-	if not isEditable() or not value then return end
-	Jumps.edit.backPower = clamp(value, MIN_POWER, MAX_POWER)
+-- Backwards: fixed speed in km/h, nil = back as fast as it entered
+local function setBackSpeed(value, from)
+	if not isEditable() then return end
+	local jump = Jumps.edit
+	jump.backPower = 100 -- Percentages only exist on older markers
+	jump.backOwn = value and 0 or 1
+	if value then jump.backSpeed = clamp(value, MIN_SPEED, MAX_SPEED) end
+	Jumps.setDefault("back", "backOwn", jump.backOwn)
+	Jumps.setDefault("back", "backSpeed", jump.backSpeed)
 	Jumps.changed()
 	Panel.refresh(from)
 end
@@ -477,9 +554,10 @@ local function onClick(element, handler)
 	end, false)
 end
 
-local function registerEdit(edit)
+-- free: does not belong to a marker (Writing), so it is not locked with one
+local function registerEdit(edit, free)
 	edits[edit] = true
-	inputs[#inputs + 1] = edit
+	if not free then inputs[#inputs + 1] = edit end
 	addEventHandler("onClientGUIFocus", edit, function() focusedEdit = edit end, false)
 	addEventHandler("onClientGUIBlur", edit, function()
 		if focusedEdit == edit then focusedEdit = nil end
@@ -528,15 +606,15 @@ local function buildLook(kind, tab, top)
 		end)
 	end
 	look.visible = createCheck(tab, 10, top + 79, "Visible", true, "Off: Players cannot see the marker, but it works just the same. In the editor a white ring shows you where it is.")
-	if kind == "blow" then
+	if KINDS[kind].tube then
 		-- Only for Cylinder and Checkpoint, the other types have no direction
-		look.tilt = createCheck(tab, 180, top + 79, "Tilted tube", true, "Only for Cylinder and Checkpoint. On: The marker is a tube that lies across the track, also on wallrides. Off: It stands upright like a normal marker.")
+		look.tilt = createCheck(tab, 180, top + 79, "Tilted tube", true, kind ~= "blow" and "Only for Cylinder and Checkpoint. On: The marker is a tube that lies across the track, also on wallrides. Drag the dots at both ends in the map to make it longer or shorter. - and + in the middle make it thinner or thicker. Switching it off and on again places it anew. Off: It stands upright like a normal marker." or "Only for Cylinder and Checkpoint. On: The marker is a tube that lies across the track, also on wallrides. Off: It stands upright like a normal marker.")
 		inputs[#inputs + 1] = look.tilt
 		onClick(look.tilt, function()
 			if not isEditable() then return end
 			local tilted = guiCheckBoxGetSelected(look.tilt)
 			Jumps.setTilt(tilted)
-			Jumps.setDefault("blow", "blowTilt", tilted and 1 or 0)
+			Jumps.setDefault(kind, "blowTilt", tilted and 1 or 0)
 			Panel.refresh()
 		end)
 	end
@@ -587,7 +665,7 @@ local function createTab(name, kind, height)
 	return tab
 end
 
--- Tab "Marker" of the functions that have only one kind of marker. For Jump the look is part of "Jump" and "Stop"
+-- Tab "Marker" of the functions that have only one kind of marker. For Jump the look is part of "Jump", "Stop" and "Boost"
 local function buildLookTab(kind)
 	buildLook(kind, createTab("Marker", kind, 212), 8)
 end
@@ -641,21 +719,20 @@ local function buildListTab(kind, title)
 	onClick(widget.list, function() onListClick(widget) end)
 end
 
--- Jump or Stop? The subtab decides. The list belongs to both, there it stays the way it was
+-- Jump, Stop or Boost? The subtab decides. The list belongs to all three, there it stays the way it was
 local function getJumpKind()
 	local tab = guiGetSelectedTab(gui.tabs.jump)
-	if tab == gui.stopTab or tab == gui.listTabs.jump and Jumps.kind == "stop" then return "stop" end
+	if tab == gui.stopTab then return "stop" end
+	if tab == gui.boostTab then return "boost" end
+	if tab == gui.listTabs.jump and (Jumps.kind == "stop" or Jumps.kind == "boost") then return Jumps.kind end
 	return "jump"
 end
 
 -- Show the matching tab when a marker of the other kind is opened
 local function selectJumpTab()
 	local tab = guiGetSelectedTab(gui.tabs.jump)
-	if Jumps.kind == "stop" and tab == gui.jumpTab then
-		guiSetSelectedTab(gui.tabs.jump, gui.stopTab)
-	elseif Jumps.kind == "jump" and tab == gui.stopTab then
-		guiSetSelectedTab(gui.tabs.jump, gui.jumpTab)
-	end
+	local wanted = ({jump = gui.jumpTab, stop = gui.stopTab, boost = gui.boostTab})[Jumps.kind]
+	if wanted and tab ~= wanted and tab ~= gui.listTabs.jump then guiSetSelectedTab(gui.tabs.jump, wanted) end
 end
 
 local function buildKindTab(kind)
@@ -684,9 +761,10 @@ local function sliderToDelay(position) return math.floor(position / 100 * SLIDER
 local function buildJump()
 	local tab = createTab("Jump", "jump", 560)
 	gui.jumpTab = tab
-	createHeading(tab, 4, "Flight", "The car flies from the marker to a target you choose. J places the start, a left click after that sets the target. Here you decide how it flies there.")
+	createHeading(tab, 4, "Flight", "The car flies from the marker to a target you choose. J places the start, a left click after that sets the target. Here you decide how it flies there.\n\nThe text on the right tells you how the jump feels:\nGreen = like a normal jump.\nBlue = the car floats, because the jump is too flat for its speed and distance or the speed is too low.\nRed = it drops faster than normal.\nAfter that you see which height or which speed makes it normal. One of the two is enough.")
+	gui.feel = guiCreateLabel(78, 4, 272, 18, "", false, tab)
 	gui.heightBar, gui.height = createRow(tab, 24, "Height (m)", "How high the car flies: the peak of the flight is this many meters above the higher one of the two points (start or target).")
-	gui.speedBar, gui.speed = createRow(tab, 51, "Speed (km/h)", "How fast the car flies. The faster it is, the shorter the flight. As soon as you change something here, \"Automatic\" is off.")
+	gui.speedBar, gui.speed = createRow(tab, 51, "Speed (km/h)", "Top speed of the flight, the car never gets faster. If the jump is very high or far for that, it floats to the target more slowly. As soon as you change something here, \"Automatic\" is off.")
 	gui.automatic = createCheck(tab, 10, 79, "Automatic (normal fall)", true, function()
 		if Jumps.edit and Jumps.edit.kind == "jump" and Jumps.edit.jumpHeight < 0 then
 			return "On: With the boost everyone keeps the speed they enter the marker with. Off: Everyone gets the speed you set above."
@@ -701,8 +779,8 @@ local function buildJump()
 	gui.boost = createCheck(tab, 10, 152, "Boost without jump", false, "On: The car does not fly to the target. It only gets one push in that direction and is free right after it. Height, curve and landing do not count then.")
 
 	createHeading(tab, 182, "Landing", "How fast the car continues after the landing. If both are off, it keeps the speed of the flight.")
-	gui.keep = createCheck(tab, 10, 202, "Restore entry speed", false, "On: After the landing the car continues as fast as it entered the marker.")
-	gui.after = createCheck(tab, 10, 224, "Fixed speed (km/h)", false, "On: After the landing everyone continues at exactly the speed you set below. Does not work together with \"Restore entry speed\".")
+	gui.keep = createCheck(tab, 10, 202, "Restore entry speed", false, "On: After the landing the car drives as fast again as it entered the marker. The speed only comes back once the wheels are on the ground, and gradually, so there is no jerk. On ramps the car aligns with the slope and takes its speed up with it. Whoever brakes stays slower.")
+	gui.after = createCheck(tab, 10, 224, "Fixed speed (km/h)", false, "On: After the landing everyone gets to the speed you set below, gradually and without a jerk. Does not work together with \"Restore entry speed\".")
 	gui.landBar = guiCreateScrollBar(10, 249, 265, 20, true, false, tab)
 	gui.land = guiCreateEdit(285, 246, 65, 25, "", false, tab)
 
@@ -721,30 +799,60 @@ local function buildStop()
 	connect("jumpHold", gui.holdBar, gui.hold, sliderToDelay, 0, MAX_DELAY)
 	createHeading(tab, 62, "Look of the stop marker")
 	buildLook("stop", tab, 82)
-	local hint = guiCreateLabel(10, 288, 340, 38, "While this tab is selected, J places a stop marker. For jumps, click \"Jump\" next to it again.", false, tab)
+	local hint = guiCreateLabel(10, 288, 340, 38, "While this tab is selected, J places a stop marker. For jumps, click \"Jump\" again.", false, tab)
+	guiLabelSetColor(hint, 155, 166, 180)
+	guiLabelSetHorizontalAlign(hint, "left", true)
+end
+
+local function setBoostSpeed(value, from)
+	if not isEditable() then return end
+	Jumps.edit.boostFixed = 1
+	setValue("boostSpeed", clamp(value, MIN_SPEED, MAX_SPEED), from)
+end
+
+local function buildBoost()
+	local tab = createTab("Boost", "jump", 330)
+	gui.boostTab, gui.firstTabs.boost = tab, tab
+	createHeading(tab, 4, "Speed up", "The car gets faster as soon as it touches the marker. The driving direction stays the same, there is no target here. This also ends a running jump.")
+	gui.boostSpeedBar, gui.boostSpeed = createRow(tab, 24, "Speed (km/h)", "How fast everyone continues after the marker, no matter how slowly they enter. With 400 you can, for example, enter at 200 km/h and continue at 400 km/h. Cars that are already faster are not slowed down.")
+	registerEdit(gui.boostSpeed)
+	inputs[#inputs + 1] = gui.boostSpeedBar
+	addEventHandler("onClientGUIScroll", gui.boostSpeedBar, function()
+		if isInput(gui.boostSpeedBar) then setBoostSpeed(sliderToSpeed(guiScrollBarGetScrollPosition(gui.boostSpeedBar)), gui.boostSpeedBar) end
+	end, false)
+	addEventHandler("onClientGUIChanged", gui.boostSpeed, function()
+		-- Only apply from the lowest speed on, otherwise the value jumps around while typing
+		local value = typed(gui.boostSpeed)
+		if isInput(gui.boostSpeed) and value and value >= MIN_SPEED then setBoostSpeed(value, gui.boostSpeed) end
+	end, false)
+	createHeading(tab, 62, "Look of the boost marker")
+	buildLook("boost", tab, 82)
+	local hint = guiCreateLabel(10, 288, 340, 38, "While this tab is selected, J places a boost marker. For jumps, click \"Jump\" again.", false, tab)
 	guiLabelSetColor(hint, 155, 166, 180)
 	guiLabelSetHorizontalAlign(hint, "left", true)
 end
 
 local function buildBackwards()
 	buildKindTab("back")
-	local tab = createTab("Push", "back", 172)
-	gui.powerBar, gui.power = createRow(tab, 10, "Strength (%)", "How fast the car flies back, compared to the speed it entered with. 100 = same speed, 50 = half as fast, 200 = twice as fast.")
-	local same = guiCreateButton(10, 44, 190, 26, "Same speed (100 %)", false, tab)
-	Skin.setHelp(same, "Sets the strength to 100 %.")
-	local hint = guiCreateLabel(10, 84, 340, 80, "Shoots the car back to where it came from. The car does not turn around.", false, tab)
+	local tab = createTab("Push", "back", 142)
+	gui.backSpeedBar, gui.backSpeed = createRow(tab, 10, "Speed (km/h)", "How fast every car flies back, no matter how fast it entered.")
+	gui.backOwn = createCheck(tab, 10, 42, "Same speed as on entry", true, "On: Whoever enters at 100 km/h flies back at 100 km/h. Off: Everyone flies back at the speed from above.")
+	local hint = guiCreateLabel(10, 76, 340, 60, "Shoots the car back to where it came from. The car does not turn around.", false, tab)
 	guiLabelSetHorizontalAlign(hint, "left", true)
-	registerEdit(gui.power)
-	inputs[#inputs + 1] = gui.powerBar
-	inputs[#inputs + 1] = same
-	addEventHandler("onClientGUIScroll", gui.powerBar, function()
-		if isInput(gui.powerBar) then setPower(sliderToPower(guiScrollBarGetScrollPosition(gui.powerBar)), gui.powerBar) end
+	registerEdit(gui.backSpeed)
+	inputs[#inputs + 1] = gui.backSpeedBar
+	inputs[#inputs + 1] = gui.backOwn
+	addEventHandler("onClientGUIScroll", gui.backSpeedBar, function()
+		if isInput(gui.backSpeedBar) then setBackSpeed(sliderToSpeed(guiScrollBarGetScrollPosition(gui.backSpeedBar)), gui.backSpeedBar) end
 	end, false)
-	addEventHandler("onClientGUIChanged", gui.power, function()
-		local value = typed(gui.power)
-		if isInput(gui.power) and value and value >= MIN_POWER then setPower(value, gui.power) end
+	addEventHandler("onClientGUIChanged", gui.backSpeed, function()
+		-- Only apply from the lowest speed on, otherwise the value jumps around while typing
+		local value = typed(gui.backSpeed)
+		if isInput(gui.backSpeed) and value and value >= MIN_SPEED then setBackSpeed(value, gui.backSpeed) end
 	end, false)
-	onClick(same, function() setPower(100) end)
+	onClick(gui.backOwn, function()
+		if isEditable() then setBackSpeed(not guiCheckBoxGetSelected(gui.backOwn) and Jumps.edit.backSpeed or nil) end
+	end)
 	buildLookTab("back")
 	buildListTab("back", "All Backwards markers in this map")
 end
@@ -853,6 +961,11 @@ local function fitHeight()
 	end
 end
 
+-- Building blocks for text_panel_c.lua
+Panel.tools = {gui = gui, shown = shown, createTab = createTab, buildKindTab = buildKindTab, createHeading = createHeading, createRow = createRow,
+	createCheck = createCheck, registerEdit = registerEdit, onClick = onClick, setText = setText, setBar = setBar, typed = typed, number = number,
+	paint = paint, hex = hex, paletteColor = paletteColor}
+
 local function build()
 	local screenX, screenY = guiGetScreenSize()
 	local width, height = 400, 783 -- as high as with the biggest tab ("Jump")
@@ -864,17 +977,19 @@ local function build()
 	buildKindTab("jump")
 	buildJump()
 	buildStop()
-	buildListTab("jump", "All jump and stop markers in this map")
+	buildBoost()
+	buildListTab("jump", "All jump, stop and boost markers")
 	for _, name in ipairs({"lists", "tabs", "listTabs", "kindTabs"}) do
-		gui[name].stop = gui[name].jump
+		gui[name].stop, gui[name].boost = gui[name].jump, gui[name].jump
 	end
-	for _, tab in ipairs({gui.jumpTab, gui.stopTab}) do
+	for _, tab in ipairs({gui.jumpTab, gui.stopTab, gui.boostTab}) do
 		addEventHandler("onClientGUITabSwitched", tab, function() Jumps.setKind(getJumpKind()) end, false)
 	end
 	buildBackwards()
 	buildTeleport()
 	buildSf()
 	buildBlow()
+	TextPanel.build()
 
 	gui.info = guiCreateLabel(15, 396, 370, 34, "", false, window)
 	guiLabelSetColor(gui.info, 255, 165, 0)
@@ -1021,11 +1136,17 @@ function Panel.show(show)
 	end
 end
 
+function Panel.leaveEdit()
+	if not focusedEdit then return end
+	guiBlur(focusedEdit)
+	focusedEdit = nil
+end
+
 function Panel.isOpen()
 	return gui.window ~= nil and guiGetVisible(gui.window)
 end
 
--- First subtab of the function, "Stop" for a stop marker
+-- First subtab of the function, a stop or boost marker has its own
 function Panel.showSettings()
 	Panel.show(true)
 	guiSetSelectedTab(gui.tabs[Jumps.kind], gui.firstTabs[Jumps.kind])
@@ -1038,6 +1159,7 @@ end
 
 -- Pick up new, deleted or renamed markers
 function Panel.updateList()
+	if Jumps.kind == "text" then return Panel.isOpen() and TextPanel.update() end
 	if Panel.isOpen() and (getTickCount() - (listUpdated or 0) > 500 or Jumps.getMarked() ~= marked) then refreshList() end
 end
 

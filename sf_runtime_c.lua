@@ -1,4 +1,4 @@
--- SF RUNTIME (v2)
+-- SF RUNTIME (v3)
 -- Brings cars at the marker back to the recorded flight path and, if wanted, to the recorded rotation.
 -- The editor writes this code into the sf.lua of the map when saving.
 -- Marker data: flyAngle/flyPitch/flySpeed = recorded flight path (degrees, degrees, km/h), flyOwn = 1: the car keeps its own speed,
@@ -37,12 +37,30 @@ local function length(x, y, z)
 	return math.sqrt(x * x + y * y + z * z)
 end
 
-addEventHandler("onClientMarkerHit", root, function(player, matchingDimension)
-	if player ~= localPlayer or not matchingDimension then return end
-	hold, glide = nil, nil -- any other marker (Jump, Teleport, ...) has priority over correcting again
-	if SlowbugFix.isActive and not SlowbugFix.isActive(source) then return end
+-- Tube from end to end (tube_runtime_c.lua). The map and the toolkit use their own lists for this
+function SlowbugFix.getMarkers()
+	return {}
+end
 
-	local settings = SlowbugFix.getSettings(source)
+function SlowbugFix.getTube(marker)
+	return MarkerTube.read(marker)
+end
+
+function SlowbugFix.getColor(marker)
+	return getMarkerColor(marker)
+end
+
+-- Stop correcting
+function SlowbugFix.stop()
+	hold, glide = nil, nil
+end
+
+-- ends = ends of the tube, nil = normal marker
+local function guide(marker, ends)
+	hold, glide = nil, nil -- any other marker (Jump, Teleport, ...) has priority over correcting again
+	if SlowbugFix.isActive and not SlowbugFix.isActive(marker) then return end
+
+	local settings = SlowbugFix.getSettings(marker)
 	if not settings then return end
 	local vehicle = getPedOccupiedVehicle(localPlayer)
 	if not vehicle or getVehicleController(vehicle) ~= localPlayer or isElementFrozen(vehicle) then return end
@@ -59,8 +77,8 @@ addEventHandler("onClientMarkerHit", root, function(player, matchingDimension)
 
 	-- The path runs through the center of the marker. ox, oy, oz = way from the car straight across to the path
 	local x, y, z = getElementPosition(vehicle)
-	local mx, my, mz = getElementPosition(source)
-	local kind = getMarkerType(source)
+	local mx, my, mz = getElementPosition(marker)
+	local kind = getMarkerType(marker)
 	local ox, oy, oz = mx - x, my - y, mz - z
 	if isVehicleOnGround(vehicle) or kind == "cylinder" or kind == "checkpoint" then
 		-- On the ground only left and right, otherwise the car gets stuck in the track
@@ -75,6 +93,9 @@ addEventHandler("onClientMarkerHit", root, function(player, matchingDimension)
 		local along = ox * dx + oy * dy + oz * dz
 		ox, oy, oz = ox - dx * along, oy - dy * along, oz - dz * along
 	end
+
+	-- In a tube across the track everyone stays in their lane, otherwise all cars would be pulled to the middle
+	if ends then ox, oy, oz = 0, 0, 0 end
 
 	local nx, ny, nz = vx + (dx * speed - vx) * power, vy + (dy * speed - vy) * power, vz + (dz * speed - vz) * power
 	local mixed = length(nx, ny, nz)
@@ -100,6 +121,11 @@ addEventHandler("onClientMarkerHit", root, function(player, matchingDimension)
 		setElementVelocity(vehicle, nx, ny, nz)
 		hold = {vehicle = vehicle, x = nx, y = ny, z = nz, limit = 0.02 + length(nx, ny, nz) * 0.05, frames = HOLD_FRAMES}
 	end
+end
+
+addEventHandler("onClientMarkerHit", root, function(player, matchingDimension)
+	if player ~= localPlayer or not matchingDimension or SlowbugFix.getTube(source) then return end
+	guide(source)
 end)
 
 addEventHandler("onClientPreRender", root, function()
@@ -129,3 +155,5 @@ addEventHandler("onClientPreRender", root, function()
 		if progress >= 1 then glide = nil end
 	end
 end)
+
+MarkerTube.start(SlowbugFix, guide)

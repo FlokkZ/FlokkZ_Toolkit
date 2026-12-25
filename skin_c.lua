@@ -215,6 +215,99 @@ function Skin.setActive(button, active)
 	drawButton(widgets[button])
 end
 
+---------------------------------------------------------------- Dropdown list
+
+local openDropdown
+
+local function drawDropdown(widget)
+	tintBox(widget.border, (widget.hovered or openDropdown == widget) and COLOR.accent or COLOR.border)
+end
+
+local function closeDropdown()
+	local widget = openDropdown
+	if not widget then return end
+	openDropdown = nil
+	-- Only hide it: this is also called from a click in the list itself, it is deleted the next time it opens
+	native.guiSetVisible(widget.list, false)
+	drawDropdown(widget)
+end
+
+local function openList(widget)
+	-- Created anew every time, so it lies above all other elements
+	if widget.list then destroyElement(widget.list) end
+	local x, y = guiGetPosition(widget.box, false)
+	local rowHeight = widget.height
+	local height = #widget.items * rowHeight + 8
+	widget.list = area(x, y + widget.height + 2, widget.width, height, widget.parent)
+	rounded(0, 0, widget.width, height, widget.list, COLOR.accent)
+	rounded(1, 1, widget.width - 2, height - 2, widget.list, COLOR.field)
+	for index, item in ipairs(widget.items) do
+		local top, selected = 4 + (index - 1) * rowHeight, item[1] == widget.selected
+		local back = image(4, top, widget.width - 8, rowHeight, "white.png", widget.list, selected and COLOR.marked or COLOR.field)
+		label(12, top, widget.width - 24, rowHeight, item[2], widget.list, selected and fonts.bold or fonts.normal, COLOR.text)
+		local hit = area(4, top, widget.width - 8, rowHeight, widget.list)
+		onHover(hit, function(hovered) tint(back, hovered and COLOR.hover or selected and COLOR.marked or COLOR.field) end)
+		addEventHandler("onClientGUIClick", hit, function(button)
+			if button ~= "left" or openDropdown ~= widget then return end
+			closeDropdown()
+			if item[1] ~= widget.selected then widget.handler(item[1]) end
+		end, false)
+	end
+	openDropdown = widget
+	drawDropdown(widget)
+end
+
+-- items = {{value, name}, ...}, handler(value) after a new choice
+function Skin.createDropdown(x, y, width, height, items, parent, handler)
+	x, y, width, height = scaled(x, y, width, height, parent)
+	local box = area(x, y, width, height, parent)
+	local widget = {box = box, parent = parent, items = items, handler = handler, width = width, height = height}
+	widget.border = rounded(0, 0, width, height, box, COLOR.border)
+	rounded(1, 1, width - 2, height - 2, box, COLOR.field)
+	widget.label = label(12, 0, width - 40, height, "", box, fonts.normal, COLOR.text)
+	-- Arrow pointing down
+	for i = 0, 4 do image(width - 22 + i, math.floor(height / 2) - 2 + i, 10 - 2 * i, 1, "white.png", box, COLOR.accent) end
+	local hit = area(0, 0, width, height, box)
+	widget.hit = hit
+	widgets[box] = widget
+	onHover(hit, function(hovered)
+		widget.hovered = hovered
+		drawDropdown(widget)
+	end)
+	addEventHandler("onClientGUIClick", hit, function(button)
+		if button ~= "left" then return end
+		if openDropdown == widget then closeDropdown() else openList(widget) end
+	end, false)
+	return box
+end
+
+function Skin.setSelected(dropdown, value)
+	local widget = widgets[dropdown]
+	if widget.selected == value then return end
+	widget.selected = value
+	for _, item in ipairs(widget.items) do
+		if item[1] == value then native.guiSetText(widget.label, item[2]) end
+	end
+end
+
+-- A click anywhere else closes it. onClientClick also fires for clicks on the window, so only the position of the cursor counts
+local function closeOutside()
+	if not openDropdown then return end
+	local mouseX, mouseY = getCursorPosition()
+	if not mouseX then return closeDropdown() end
+	mouseX, mouseY = mouseX * screenX, mouseY * screenY
+	for _, element in ipairs({openDropdown.box, openDropdown.list}) do
+		local x, y = absolutePosition(element)
+		local width, height = guiGetSize(element, false)
+		if mouseX >= x - 1 and mouseY >= y - 3 and mouseX <= x + width + 1 and mouseY <= y + height + 1 then return end
+	end
+	closeDropdown()
+end
+addEventHandler("onClientGUIMouseDown", root, closeOutside)
+addEventHandler("onClientClick", root, function(_, state)
+	if state == "down" then closeOutside() end
+end)
+
 ---------------------------------------------------------------- Switches (check boxes)
 
 local function drawSwitch(widget)
@@ -402,10 +495,20 @@ end
 local function layoutTabs(panel)
 	local gap = panel.inner and 0 or 6
 	local width = (panel.width + gap) / #panel.tabs
+	-- There are many outer tabs: long names get more space than short ones
+	local total = 0
+	for _, tab in ipairs(panel.tabs) do total = total + textWidth(tab.name) * 1.08 end
+	local spare = (panel.width + gap - total) / #panel.tabs
+	local left = 0
 	for index, tab in ipairs(panel.tabs) do
 		if tab.head then destroyElement(tab.head) end
 		local x = round((index - 1) * width)
 		local w = round(index * width) - gap - x
+		if not panel.inner then
+			local own = textWidth(tab.name) * 1.08 + spare
+			x, w = round(left), round(left + own) - gap - round(left)
+			left = left + own
+		end
 		tab.head = area(x, 0, w, TAB_HEIGHT, panel.element)
 		if panel.inner then
 			tab.mark = image(10, TAB_HEIGHT - 3, w - 20, 3, "white.png", tab.head, COLOR.accent)
@@ -804,6 +907,7 @@ addEventHandler("onClientRender", root, function()
 	for _, edit in ipairs(editList) do
 		drawEdit(edit, widgets[edit])
 	end
+	if openDropdown and not guiGetVisible(openDropdown.box) then closeDropdown() end
 	drawHelp()
 end)
 

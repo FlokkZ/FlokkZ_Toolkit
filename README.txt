@@ -1,22 +1,24 @@
 ===============================================================================
- FlokkZ Toolkit 1.5.0
+ FlokkZ Toolkit 1.6.0
  Mapping tool for the MTA:SA map editor
  by FlokkZ
 ===============================================================================
 
-Five functions for DM / race maps in one window. Place a marker, adjust it with
+Six functions for DM / race maps in one window. Place a marker, adjust it with
 sliders, save the map. The scripts are written into your map automatically,
 no Lua knowledge needed.
 
   JUMP       The car flies from a marker to a target you choose.
-             Height, speed and even curves can be adjusted. As a stop marker
-             it simply stops the car instead.
+             Height, speed and even curves can be adjusted. A stop marker
+             stops the car instead, a boost marker makes it faster.
   BACKWARDS  The marker shoots the car back to where it came from.
   TELEPORT   The marker moves the car to another place.
   SF         Slowbug fix. The marker brings the car back to a recorded
              flight path, and to the recorded rotation if you want.
   BLOW       Blows up cars that go through very differently than you did, for
              example forwards instead of backwards.
+  WRITING    Puts text on the track: made of real objects or as glowing
+             digital letters.
 
 
 CONTENTS
@@ -30,12 +32,13 @@ CONTENTS
   8. Teleport
   9. SF (slowbug fix)
  10. Blow
- 11. Testing and saving
- 12. Settings in the code
- 13. Troubleshooting
- 14. Uninstalling
- 15. Updates
- 16. Credits
+ 11. Writing
+ 12. Testing and saving
+ 13. Settings in the code
+ 14. Troubleshooting
+ 15. Uninstalling
+ 16. Updates
+ 17. Credits
 
 
 -------------------------------------------------------------------------------
@@ -103,13 +106,14 @@ Your first SF point:
 In the editor:
   J                  Place a marker for the open main tab (Jump, SF, ...)
                      Aiming at an existing marker opens it instead
+                     In the tab Writing: place the text box or open a text
   Ctrl + J           Open or close the window (/toolkit or /jumps opens it)
   Left click         Set the target (Jump and Teleport)
   Right click        Cancel choosing the target
   Hold Shift         Use the camera position, for points in the air
   Double click       Open a marker (click on the start marker)
   F                  Cursor on/off (default key of the editor)
-  Del                Delete a Blow tube: aim at its buttons or open its menu
+  Del                Delete the selected or opened marker, or the tube you aim at
 
 While driving in a test:
   Num 1              Place an SF point with your current flight path
@@ -132,8 +136,8 @@ Exclamation marks
 
 Look of the marker
   Size, type (Arrow, Checkpoint, Corona, Cylinder, Ring), visibility and color.
-  For Jump it is part of the tabs "Jump" and "Stop", all other functions have
-  the tab "Marker" for it.
+  For Jump it is part of the tabs "Jump", "Stop" and "Boost", all other
+  functions have the tab "Marker" for it.
   Invisible markers still work. The editor shows them with a white ring.
   Checkpoint and Cylinder trigger at ANY height, even on a track above them.
   Use a different type if tracks cross each other.
@@ -166,7 +170,10 @@ Buttons at the bottom
 Tab "Jump"
   Flight
     Height       Peak of the flight above the higher end of the jump, in m.
-    Speed        Speed of the flight in km/h.
+    Speed        Top speed of the flight in km/h, the car never gets faster.
+                 High jumps take longer instead. The text above the
+                 height tells you if the jump floats, and which height or
+                 speed makes it feel normal.
     Automatic    On = the speed results from height and gravity. This is the
                  normal, natural looking jump.
     Curve        Bends the flight path to the left (minus) or right (plus). The
@@ -176,10 +183,13 @@ Tab "Jump"
                  free right after it. Only the direction of the target matters.
   Landing
     Restore entry speed
-                 The car continues at the speed it had when it hit the marker.
-    Fixed speed  The car continues at the speed you choose here. Example: enter
+                 The car gets back to the speed it had when it hit the marker.
+    Fixed speed  The car gets to the speed you choose here. Example: enter
                  at 150 km/h, continue at 200 km/h after the jump. Only one of
                  the two landing options can be on.
+                 Both start once the wheels are on the ground and build up
+                 gradually, so there is no jerk. On ramps the car aligns with
+                 the slope. Whoever brakes stays slower.
   Target         Coordinates of the landing, see chapter 5.
   Look of the start marker
                  Size, type, visibility and color, see chapter 5.
@@ -194,7 +204,19 @@ Tab "Stop"
   Look of the stop marker
                Size, type, visibility and color, see chapter 5.
 
-Jumps and stop markers share the tab "List".
+Tab "Boost"
+  A boost marker makes the car faster as soon as it touches the marker. The
+  driving direction stays the same, there is no target. This also ends a running
+  jump. To place one: choose this tab, close the window (Ctrl+J), aim and press J.
+  J keeps placing boost markers until you choose the tab "Jump" again.
+  Speed        Everyone continues at this speed in km/h, no matter how slowly they
+               enter. Cars that are already faster are not slowed down.
+  Look of the boost marker
+               Size, type, visibility and color, see chapter 5. With the type
+               Cylinder or Checkpoint it can be a tube across the track, see
+               chapter 10.
+
+Jumps, stop markers and boost markers share the tab "List".
 
 The flight is calculated from the real position of the car, so everyone lands
 at the target. If a car hits something on the way, the jump ends and the car
@@ -206,10 +228,19 @@ flies on normally.
 -------------------------------------------------------------------------------
 
 Tab "Push"
-  Strength     Speed afterwards in percent of the entry speed.
-               100 = same speed, below = slower, above = faster.
+  Speed        Every car flies back at this speed in km/h, no matter how fast it
+               entered.
+  Same speed as on entry
+               On = whoever enters at 100 km/h flies back at 100 km/h.
+
+Markers from older maps that use a percentage keep working the way they were.
+Set a speed to switch them to km/h.
 
 The car does not turn around, it flies back facing the same way.
+
+Tubes: with the type Cylinder or Checkpoint the marker turns into a tube across
+the track, also on wallrides. Drag the orange dots to make it longer or shorter,
+see chapter 10. "Tilted tube" in the tab "Marker" switches it off.
 
 
 -------------------------------------------------------------------------------
@@ -263,6 +294,11 @@ Tab "Rotation"
 
 New points use the settings you changed last.
 
+Tubes: with the type Cylinder or Checkpoint the marker turns into a tube across
+the track, also on wallrides. Drag the orange dots to make it longer or shorter,
+see chapter 10. "Tilted tube" in the tab "Marker" switches it off.
+Inside a tube every car stays in its lane, only direction and speed are set.
+
 
 -------------------------------------------------------------------------------
 10. BLOW
@@ -305,6 +341,57 @@ easy to find the right limit.
 
 
 -------------------------------------------------------------------------------
+11. WRITING
+-------------------------------------------------------------------------------
+
+Puts words, arrows or keys on the track, on walls or into the air.
+
+Your first text:
+  1. Open the tab "Writing" and type your text into the lines.
+  2. Aim at the track and press J. A box with a preview appears.
+  3. Drag the four corners to resize it, or the dot in the center to move it.
+     With Shift it keeps its shape. It aligns with the surface below.
+  4. Click "Insert", then save the map.
+
+To change a text later, aim at it and press J while the tab "Writing" is open,
+or click its name in the tab "List".
+
+Tab "Text"
+  Line 1 to 4  A to Z, 0 to 9, German umlauts and + - = * / ! ? . , : ' # % & ( ).
+               Small letters become capital letters.
+  Signs        Adds an arrow or a space key. You can type them, too:
+               <  left    >  right    ^  up    _  down    []  space key
+               The space key is a wide rectangle, a normal space stays a gap.
+  Style        Bally writing = letters made of real objects (ID 3437). The map
+                               needs no script for them.
+               Digital       = glowing letters in your color. No objects, only the
+                               small file text.lua in your map.
+  Font         Standard, Round, Edgy or Italic, for both styles. As Bally writing
+               Round needs the most objects and Edgy the fewest.
+  Direction    Horizontal, Vertical (the whole word turned by 90 degrees) or
+               Stacked (upright letters below each other).
+  Box in the map
+               Smaller, Bigger, Rectangle (exactly around the text) or Square.
+  Insert       Puts the text into the map. For a text that is already in the map
+               the button is called "Apply".
+  Cancel       Removes only the box. A text already in the map stays as it was.
+  Delete       Deletes the open text from the map.
+
+Below the tabs you see how many objects the text needs.
+
+Tab "Look"
+  Rotation     Turns the box on the surface.
+  Letter size fits the box
+               Off = you set the height of the letters yourself in m.
+  Thickness    How thick the strokes are.
+  Glow, dark board, color
+               Only for the style Digital.
+
+Tab "List"
+  All texts that were placed with this tab. "Go" also moves your camera there.
+
+
+-------------------------------------------------------------------------------
 11. TESTING AND SAVING
 -------------------------------------------------------------------------------
 
@@ -316,9 +403,11 @@ When you save the map, the toolkit writes these files into it and adds them to
 its meta.xml. Only files that are needed are created:
     jump.lua
     backwards.lua
+    boost.lua
     teleport.lua
     sf.lua
     blow.lua
+    text.lua
 
   - The files are created again on every save. Do not edit them by hand, change
     the marker in the editor instead.
@@ -328,7 +417,7 @@ its meta.xml. Only files that are needed are created:
 
 
 -------------------------------------------------------------------------------
-12. SETTINGS IN THE CODE
+13. SETTINGS IN THE CODE
 -------------------------------------------------------------------------------
 
 Keys, default sizes and default colors are at the top of
@@ -345,7 +434,7 @@ Restart the resource afterwards:  restart FlokkZ_Toolkit_Pub
 
 
 -------------------------------------------------------------------------------
-13. TROUBLESHOOTING
+14. TROUBLESHOOTING
 -------------------------------------------------------------------------------
 
 J does nothing
@@ -380,7 +469,7 @@ Num 1 or Num 2 does nothing
 
 
 -------------------------------------------------------------------------------
-14. UNINSTALLING
+15. UNINSTALLING
 -------------------------------------------------------------------------------
 
 Stop the tool, delete the folder FlokkZ_Toolkit_Pub and remove its line from
@@ -390,7 +479,7 @@ Maps you have already saved keep working.
 
 
 -------------------------------------------------------------------------------
-15. UPDATES
+16. UPDATES
 -------------------------------------------------------------------------------
 
 The toolkit looks for a new version when it starts and once a day. If there is
@@ -404,14 +493,14 @@ In the server console type it without the slash. The toolkit downloads the new
 files and restarts itself. Your markers stay in the map. If something goes
 wrong with the download, nothing is changed.
 
-Your own changes in the CONFIG table (chapter 12) are overwritten by an update,
+Your own changes in the CONFIG table (chapter 13) are overwritten by an update,
 so write them down first.
 
 All versions:  https://github.com/FlokkZ/FlokkZ_Toolkit/releases
 
 
 -------------------------------------------------------------------------------
-16. CREDITS
+17. CREDITS
 -------------------------------------------------------------------------------
 
 Idea, design and testing:  FlokkZ

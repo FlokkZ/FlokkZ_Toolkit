@@ -8,7 +8,7 @@ local JUMP_HEADER = [[
 --
 -- start/target = start and target, size = size of the start marker, height = height in m (-1 = boost without jump),
 -- speed = km/h (0 = automatic), curve = curve in m (minus = left, plus = right),
--- keepSpeed = restore the entry speed after landing, landSpeed = speed after landing in km/h (0 = off)
+-- keepSpeed = gradually back to the entry speed after touchdown, landSpeed = the same, but to this speed in km/h (0 = off)
 -- stop = true: stop marker without a target, the car stands still once and then drives or falls on normally,
 -- hold = it is held for this many seconds first (0 = only a short stop)
 
@@ -38,7 +38,9 @@ local BACK_HEADER = [[
 -- Written by the editor. This file is created again every time the map is saved, changes made here will be lost.
 -- Change markers in the editor instead: press J on the marker.
 --
--- power = speed after being shot back in % of the entry speed (100 = same speed)
+-- ownSpeed = true: back as fast as it entered, false: always with speed (km/h),
+-- power = only with ownSpeed = true: % of the entry speed (100 = same speed)
+-- tube = offset of both ends of the tube from the marker (nil = normal marker), color = color of the tube
 
 local BackwardsMarkers = {}
 
@@ -47,18 +49,78 @@ local BackwardsMarkers = {}
 local BACK_FOOTER = [[
 
 -- Invisible markers from the list above. The visible markers are in the .map
-local markers = {}
+local markers, list = {}, {}
 for _, back in pairs(BackwardsMarkers) do
 	local x, y, z = unpack(back.position)
 	local marker = createMarker(x, y, z, back.type, back.size, 0, 0, 0, 0)
 	setElementInterior(marker, back.interior)
 	setElementDimension(marker, back.dimension)
 	markers[marker] = back
+	list[#list + 1] = marker
 end
 
 function Backwards.getSettings(marker)
 	return markers[marker]
 end
+
+function Backwards.getMarkers()
+	return list
+end
+
+function Backwards.getTube(marker)
+	return markers[marker] and markers[marker].tube
+end
+
+function Backwards.getColor(marker)
+	return unpack(markers[marker].color)
+end
+
+MarkerTube.hideUpright(Backwards, markers)
+]]
+
+local BOOST_HEADER = [[
+
+-- Written by the editor. This file is created again every time the map is saved, changes made here will be lost.
+-- Change markers in the editor instead: press J on the marker.
+--
+-- speed = it brings every car to this speed (km/h), faster cars stay faster,
+-- fixed = false: only for the very first boost markers, those add add km/h instead
+-- tube = offset of both ends of the tube from the marker (nil = normal marker), color = color of the tube
+
+local BoostMarkers = {}
+
+]]
+
+local BOOST_FOOTER = [[
+
+-- Invisible markers from the list above. The visible markers are in the .map
+local markers, list = {}, {}
+for _, boost in pairs(BoostMarkers) do
+	local x, y, z = unpack(boost.position)
+	local marker = createMarker(x, y, z, boost.type, boost.size, 0, 0, 0, 0)
+	setElementInterior(marker, boost.interior)
+	setElementDimension(marker, boost.dimension)
+	markers[marker] = boost
+	list[#list + 1] = marker
+end
+
+function SpeedBoost.getSettings(marker)
+	return markers[marker]
+end
+
+function SpeedBoost.getMarkers()
+	return list
+end
+
+function SpeedBoost.getTube(marker)
+	return markers[marker] and markers[marker].tube
+end
+
+function SpeedBoost.getColor(marker)
+	return unpack(markers[marker].color)
+end
+
+MarkerTube.hideUpright(SpeedBoost, markers)
 ]]
 
 local TELE_HEADER = [[
@@ -100,6 +162,7 @@ local SF_HEADER = [[
 -- power = how many % of the deviation are corrected (100 = instantly on the exact path),
 -- turn = also set the rotation, turnPower = strength of that (98 and above = instantly in the exact recorded orientation),
 -- turnVelocity, rotation = recorded angular velocity and orientation of the car
+-- tube = offset of both ends of the tube from the marker (nil = normal marker), color = color of the tube
 
 local SfPoints = {}
 
@@ -108,18 +171,33 @@ local SfPoints = {}
 local SF_FOOTER = [[
 
 -- Invisible markers from the list above. The visible markers are in the .map
-local markers = {}
+local markers, list = {}, {}
 for _, point in pairs(SfPoints) do
 	local x, y, z = unpack(point.position)
 	local marker = createMarker(x, y, z, point.type, point.size, 0, 0, 0, 0)
 	setElementInterior(marker, point.interior)
 	setElementDimension(marker, point.dimension)
 	markers[marker] = point
+	list[#list + 1] = marker
 end
 
 function SlowbugFix.getSettings(marker)
 	return markers[marker]
 end
+
+function SlowbugFix.getMarkers()
+	return list
+end
+
+function SlowbugFix.getTube(marker)
+	return markers[marker] and markers[marker].tube
+end
+
+function SlowbugFix.getColor(marker)
+	return unpack(markers[marker].color)
+end
+
+MarkerTube.hideUpright(SlowbugFix, markers)
 ]]
 
 local BLOW_HEADER = [[
@@ -176,6 +254,25 @@ function BlowCheck.getSettings(marker)
 end
 ]]
 
+local TEXT_HEADER = [[
+
+-- Written by the editor. This file is created again every time the map is saved, changes made here will be lost.
+-- Change texts in the editor instead: in the tab Writing of the toolkit.
+--
+-- Only the texts in the digital style are in here. Bally writing consists of objects in the .map
+-- position = center of the text box, data = the text with all its settings (read by ToolkitText.decode)
+
+local Texts = {}
+
+]]
+
+local TEXT_FOOTER = [[
+
+for _, text in pairs(Texts) do
+	ToolkitText.add(text.data, unpack(text.position))
+end
+]]
+
 local function number(value)
 	return (string.format("%.4f", value):gsub("0+$", ""):gsub("%.$", ""))
 end
@@ -189,6 +286,14 @@ end
 local function describeMarker(element)
 	return string.format("\ttype = %q, size = %s,", getMarkerType(element), number(getMarkerSize(element))),
 		string.format("\tinterior = %s, dimension = %s,", number(exports.edf:edfGetElementInterior(element) or 0), reader(element)("me:dimension", 0))
+end
+
+-- Tube from end to end (Backwards, SF)
+local function describeTube(element)
+	local get = reader(element)
+	local isTube = getMarkerType(element) == "cylinder" and get("tubeEnds", 0) == "1" and get("tubeTilt", 0) ~= "0"
+	return isTube and string.format("\ttube = {%s, %s, %s, %s, %s, %s}, color = {%d, %d, %d, %d},",
+		get("tubeAX", 0), get("tubeAY", 0), get("tubeAZ", 0), get("tubeBX", 0), get("tubeBY", 0), get("tubeBZ", 0), getMarkerColor(element)) or "\ttube = nil,"
 end
 
 local function describeStop(index, element)
@@ -233,7 +338,23 @@ local function describeBackwards(index, element)
 	return table.concat({
 		string.format("BackwardsMarkers.Backwards%d = {", index),
 		string.format("\tposition = {%s, %s, %s},", number(x), number(y), number(z)),
-		string.format("\tpower = %s,", reader(element)("backPower", 100)),
+		string.format("\townSpeed = %s, speed = %s, power = %s,", tostring(reader(element)("backOwn", 1) ~= "0"), reader(element)("backSpeed", 200), reader(element)("backPower", 100)),
+		describeTube(element),
+		look, place,
+		"}\n",
+	}, "\n")
+end
+
+local function describeBoost(index, element)
+	if not tonumber(getElementData(element, "boostSpeed")) then return nil end
+	local get = reader(element)
+	local x, y, z = getElementPosition(element)
+	local look, place = describeMarker(element)
+	return table.concat({
+		string.format("BoostMarkers.Boost%d = {", index),
+		string.format("\tposition = {%s, %s, %s},", number(x), number(y), number(z)),
+		string.format("\tadd = %s, fixed = %s, speed = %s,", get("boostAdd", 50), tostring(get("boostFixed", 0) == "1"), get("boostSpeed", 200)),
+		describeTube(element),
 		look, place,
 		"}\n",
 	}, "\n")
@@ -273,6 +394,7 @@ local function describeSf(index, element)
 		string.format("\tturn = %s, turnPower = %s,", tostring(get("flyTurn", 0) == "1"), get("turnPower", 0)),
 		string.format("\tturnVelocity = {%s, %s, %s},", get("turnX", 0), get("turnY", 0), get("turnZ", 0)),
 		string.format("\trotation = {%s, %s, %s},", get("rotX", tonumber(getElementData(element, "flyPitch")) or 0), get("rotY", 0), get("rotZ", tonumber(getElementData(element, "flyAngle")))),
+		describeTube(element),
 		look, place,
 		"}\n",
 	}, "\n")
@@ -300,6 +422,19 @@ local function describeBlow(index, element)
 	}, "\n")
 end
 
+local function describeText(index, element)
+	local data = getElementData(element, "textData")
+	-- Only characters that ToolkitText.encode writes
+	if type(data) ~= "string" or not data:find("^1|digital|[A-Za-z0-9%.%-|=%%]+$") then return nil end
+	local x, y, z = getElementPosition(element)
+	return table.concat({
+		string.format("Texts.Text%d = {", index),
+		string.format("\tposition = {%s, %s, %s},", number(x), number(y), number(z)),
+		string.format("\tdata = %q,", data),
+		"}\n",
+	}, "\n")
+end
+
 local SCRIPTS = {
 	{
 		signature = "-- JUMPTOOL JUMPS", -- the editor recognizes its own file by this, also in older maps
@@ -311,8 +446,14 @@ local SCRIPTS = {
 	{
 		signature = "-- FLOKKZ TOOLKIT BACKWARDS",
 		files = {"backwards.lua", "backwards_auto.lua"},
-		runtime = "backwards_runtime_c.lua",
+		runtime = "backwards_runtime_c.lua", shared = "tube_runtime_c.lua",
 		header = BACK_HEADER, footer = BACK_FOOTER, describe = describeBackwards,
+	},
+	{
+		signature = "-- FLOKKZ TOOLKIT BOOST",
+		files = {"boost.lua", "boost_auto.lua"},
+		runtime = "boost_runtime_c.lua", shared = "tube_runtime_c.lua",
+		header = BOOST_HEADER, footer = BOOST_FOOTER, describe = describeBoost,
 	},
 	{
 		signature = "-- FLOKKZ TOOLKIT TELEPORT",
@@ -323,7 +464,7 @@ local SCRIPTS = {
 	{
 		signature = "-- FLOKKZ TOOLKIT SF",
 		files = {"sf.lua", "sf_auto.lua"},
-		runtime = "sf_runtime_c.lua",
+		runtime = "sf_runtime_c.lua", shared = "tube_runtime_c.lua",
 		header = SF_HEADER, footer = SF_FOOTER, describe = describeSf,
 	},
 	{
@@ -331,6 +472,12 @@ local SCRIPTS = {
 		files = {"blow.lua", "blow_auto.lua"},
 		runtime = "blow_runtime_c.lua",
 		header = BLOW_HEADER, footer = BLOW_FOOTER, describe = describeBlow,
+	},
+	{
+		signature = "-- FLOKKZ TOOLKIT TEXT",
+		files = {"text.lua", "text_auto.lua"},
+		runtime = "text_runtime_c.lua",
+		header = TEXT_HEADER, footer = TEXT_FOOTER, describe = describeText,
 	},
 }
 
@@ -353,6 +500,10 @@ function getMapScripts(elements)
 		local content = false
 		if #entries > 0 then
 			local runtime = readFile(script.runtime)
+			if runtime and script.shared then
+				local shared = readFile(script.shared)
+				runtime = shared and shared .. "\n" .. runtime
+			end
 			if not runtime then
 				outputDebugString(script.runtime .. " is missing, " .. script.files[1] .. " was not written", 1)
 			else

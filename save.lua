@@ -1,4 +1,4 @@
--- Writes the scripts from export.lua (jump.lua, backwards.lua, teleport.lua, sf.lua, blow.lua) into the map on every save
+-- Writes the scripts from export.lua (jump.lua, backwards.lua, boost.lua, teleport.lua, sf.lua, blow.lua, text.lua) into the map on every save
 -- and lists them in the meta.xml of the map. Hand-written files are never touched.
 -- The editor itself does not have to be changed for this, only the right from the meta.xml has to be allowed once.
 

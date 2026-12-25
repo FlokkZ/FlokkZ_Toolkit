@@ -1,10 +1,11 @@
--- Place and edit markers (Jump, Backwards, Teleport, SF, Blow), show flight paths and targets
+-- Place and edit markers (Jump, Backwards, Teleport, SF, Blow, see text_c.lua for the writing), show flight paths and targets
 
 CONFIG = {
 	KEY = "j",                  -- place a marker or open an existing one. The target (Jump, Teleport) is set with the left mouse button
 	MARKER_SIZE = 3,
 	MARKER_COLOR = "#0064DCFF",
 	STOP_COLOR = "#FFD200FF",
+	BOOST_COLOR = "#FF50C8FF",
 	BACK_COLOR = "#FF5A00FF",
 	TELE_COLOR = "#A03CFFFF",
 	DRIVE_KEY = "num_1",        -- while driving: place an SF point with the current flight path
@@ -31,6 +32,16 @@ CONFIG = {
 
 MARKER_TYPES = {"arrow", "checkpoint", "corona", "cylinder", "ring"}
 
+-- Tube from end to end: named like the ones of Blow everywhere in here, on the marker they are called tubeEnds, tubeAX, ... for Backwards and SF
+local TUBE_FIELDS = {"blowTilt", "blowEnds", "blowAX", "blowAY", "blowAZ", "blowBX", "blowBY", "blowBZ", "blowUX", "blowUY", "blowUZ"}
+local TUBE_DATA = {}
+for _, field in ipairs(TUBE_FIELDS) do TUBE_DATA[field] = "tube" .. string.sub(field, 5) end
+local function withTube(fields, ...)
+	for _, field in ipairs(TUBE_FIELDS) do fields[#fields + 1] = field end
+	for _, field in ipairs({...}) do fields[#fields + 1] = field end -- added later, that is why it comes last
+	return fields
+end
+
 -- One function = one main tab in the window. check: field that identifies the marker, target: it also has a target
 KINDS = {
 	jump = {name = "Jump", check = "jumpX", target = true,
@@ -42,9 +53,14 @@ KINDS = {
 		fields = {"jumpStop", "jumpHold", "jumpDone"},
 		saved = {"size", "r", "g", "b", "alpha", "visible", "type", "jumpHold"},
 		savedMinimum = 7},
-	back = {name = "Backwards", check = "backPower",
-		fields = {"backPower", "jumpDone"},
-		saved = {"backPower", "size", "r", "g", "b", "alpha", "visible", "type"},
+	-- Subtab "Boost" of Jump, otherwise like Stop: no target, shared list
+	boost = {name = "Boost", check = "boostSpeed", tube = true, data = TUBE_DATA,
+		fields = withTube({"boostAdd", "boostFixed", "boostSpeed", "jumpDone"}),
+		saved = withTube({"boostAdd", "boostFixed", "boostSpeed", "size", "r", "g", "b", "alpha", "visible", "type"}),
+		savedMinimum = 10},
+	back = {name = "Backwards", check = "backPower", tube = true, data = TUBE_DATA,
+		fields = withTube({"backPower", "backOwn", "backSpeed", "jumpDone"}),
+		saved = withTube({"backPower", "size", "r", "g", "b", "alpha", "visible", "type"}, "backOwn", "backSpeed"),
 		savedMinimum = 8},
 	-- data: names of the fields on the marker. The target is handled like the one of a jump, but must not be called jumpX there
 	tele = {name = "Teleport", check = "teleX", target = true,
@@ -52,22 +68,24 @@ KINDS = {
 		data = {jumpX = "teleX", jumpY = "teleY", jumpZ = "teleZ"},
 		saved = {"jumpX", "jumpY", "jumpZ", "teleAngle", "teleKeep", "telePower", "teleDelay", "size", "r", "g", "b", "alpha", "visible", "jumpLine", "type"},
 		savedMinimum = 15},
-	sf = {name = "SF", check = "flyAngle",
-		fields = {"flyAngle", "flyPitch", "flySpeed", "flyOwn", "flyPower", "flyTurn", "turnPower", "jumpDone", "jumpLine"},
-		saved = {"flyAngle", "flyPitch", "flySpeed", "flyOwn", "size", "r", "g", "b", "alpha", "visible", "jumpLine", "type", "flyPower", "flyTurn", "turnPower"},
+	sf = {name = "SF", check = "flyAngle", tube = true, data = TUBE_DATA,
+		fields = withTube({"flyAngle", "flyPitch", "flySpeed", "flyOwn", "flyPower", "flyTurn", "turnPower", "jumpDone", "jumpLine"}),
+		saved = withTube({"flyAngle", "flyPitch", "flySpeed", "flyOwn", "size", "r", "g", "b", "alpha", "visible", "jumpLine", "type", "flyPower", "flyTurn", "turnPower"}),
 		savedMinimum = 12},
-	blow = {name = "Blow", check = "blowTurn",
+	blow = {name = "Blow", check = "blowTurn", tube = true,
 		fields = {"blowFX", "blowFY", "blowFZ", "blowUX", "blowUY", "blowUZ", "blowDX", "blowDY", "blowDZ", "blowTurn", "blowDir", "blowPos", "blowDist", "blowTilt",
 			"blowEnds", "blowAX", "blowAY", "blowAZ", "blowBX", "blowBY", "blowBZ", "jumpDone", "jumpLine"},
 		saved = {"blowFX", "blowFY", "blowFZ", "blowUX", "blowUY", "blowUZ", "blowDX", "blowDY", "blowDZ", "blowTurn", "blowDir", "blowPos", "blowDist",
 			"size", "r", "g", "b", "alpha", "visible", "jumpLine", "type", "blowTilt",
 			"blowEnds", "blowAX", "blowAY", "blowAZ", "blowBX", "blowBY", "blowBZ"},
 		savedMinimum = 21},
+	-- Not a marker: text fields are handled by text_c.lua. No marker has this check
+	text = {name = "Writing", check = "textNone", fields = {}, saved = {}, savedMinimum = 0},
 }
 
 -- "jump" stands for any marker of this tool in this file, jump.kind tells which function it has
 Jumps = {
-	kind = "jump",  -- open main tab (or "stop"), the key places markers of this kind
+	kind = "jump",  -- open main tab (or "stop", "boost"), the key places markers of this kind
 	start = nil,    -- start point has been set, the target is still missing
 	edit = nil,     -- marker opened in the window: {marker, kind, plus the fields from KINDS}
 	retarget = nil, -- a new target is being chosen for this jump
@@ -93,6 +111,8 @@ local driven = {}           -- markers placed while driving (SF, Blow): {x, y, z
 local testMarkers = {}      -- these stand-in markers, so a new point can be tried right away
 local readyAt = 0           -- the point that was just placed must not trigger immediately
 local defaults = {          -- new markers use the settings that were changed last
+	boost = {boostAdd = 50, boostFixed = 1, boostSpeed = 200}, -- boostFixed = 0 only exists on older markers
+	back = {backOwn = 1, backSpeed = 200},
 	sf = {flyOwn = 0, flyPower = 100, flyTurn = 0, turnPower = 0},
 	blow = {blowTurn = 60, blowDir = 1, blowPos = 1, blowDist = 5, blowTilt = 1},
 }
@@ -141,6 +161,7 @@ Jumps.isMapping = isMapping
 JumpFlight.isActive = isInEditorDimension
 Backwards.isActive = isInEditorDimension
 Teleport.isActive = isInEditorDimension
+SpeedBoost.isActive = isInEditorDimension
 -- In the normal map test the sf.lua of the map does the work, it just does not know points placed a moment ago
 SlowbugFix.isActive = function(marker)
 	return getTickCount() >= readyAt and (testMarkers[marker] or isInEditorDimension()) or false
@@ -161,7 +182,7 @@ end
 
 -- Data -----------------------------------------------------------------------------------------
 
--- "jump", "stop", "back", "tele", "sf", "blow" or nil for other markers
+-- "jump", "stop", "boost", "back", "tele", "sf", "blow" or nil for other markers
 local function getKind(marker)
 	for kind, info in pairs(KINDS) do
 		if getElementData(marker, info.check) then return kind end
@@ -171,6 +192,15 @@ end
 local function dataName(kind, field)
 	local names = KINDS[kind].data
 	return names and names[field] or field
+end
+
+-- Backwards and SF: Cylinder and Checkpoint without ends stay normal markers, also those from older maps
+local function completeTube(jump)
+	for _, field in ipairs(TUBE_FIELDS) do
+		jump[field] = jump[field] or (field == "blowTilt" or field == "blowUZ") and 1 or 0
+	end
+	local kind = getMarkerType(jump.marker)
+	if kind == "checkpoint" or kind == "cylinder" and jump.blowEnds == 0 then jump.blowTilt = 0 end
 end
 
 function Jumps.read(marker)
@@ -186,13 +216,25 @@ function Jumps.read(marker)
 		jump.jumpDone = jump.jumpDone or 0
 		return jump
 	end
+	if kind == "boost" then
+		jump.boostAdd = jump.boostAdd or 50
+		jump.boostFixed = jump.boostFixed or 0
+		jump.boostSpeed = jump.boostSpeed or 200
+		jump.jumpDone = jump.jumpDone or 0
+		completeTube(jump)
+		return jump
+	end
 	if kind == "back" then
 		jump.backPower = jump.backPower or 100
+		jump.backOwn = jump.backOwn or 1
+		jump.backSpeed = jump.backSpeed or 200
+		completeTube(jump)
 		jump.jumpDone = jump.jumpDone or 0
 		return jump
 	end
 	if kind == "sf" then
 		jump.flyPitch = jump.flyPitch or 0
+		completeTube(jump)
 		jump.flySpeed = jump.flySpeed or 200
 		jump.flyOwn = jump.flyOwn or 0
 		jump.flyPower = jump.flyPower or 100
@@ -233,7 +275,7 @@ function Jumps.read(marker)
 end
 
 local function isShown(jump)
-	return jump.jumpLine == 1
+	return jump.jumpLine == 1 or jump.kind == "back" or jump.kind == "boost" -- there is no switch for it
 end
 
 local function solve(x, y, z, jump)
@@ -255,7 +297,7 @@ Jumps.isFlat = standsOnGround
 
 -- Tilted tube of a Blow marker?
 function Jumps.isTilted(jump)
-	return jump.kind == "blow" and jump.blowTilt > 0 and standsOnGround(jump.type or getMarkerType(jump.marker))
+	return (jump.blowTilt or 0) > 0 and standsOnGround(jump.type or getMarkerType(jump.marker))
 end
 
 -- The marker in the map: under a tilted tube there is always a cylinder. MTA cannot make checkpoints and arrows
@@ -311,7 +353,7 @@ end
 -- From the marker to the middle of the car: cylinder and checkpoint start at the bottom, the other types have their point in the middle
 local function getCarOffset(jump, kind)
 	if not standsOnGround(kind) then return 0, 0, 0 end
-	if jump.kind == "blow" and jump.blowTilt > 0 then
+	if (jump.blowTilt or 0) > 0 then
 		return jump.blowUX * CONFIG.START_ABOVE_GROUND, jump.blowUY * CONFIG.START_ABOVE_GROUND, jump.blowUZ * CONFIG.START_ABOVE_GROUND
 	end
 	return 0, 0, CONFIG.START_ABOVE_GROUND
@@ -335,6 +377,7 @@ end
 function Jumps.setType(kind)
 	local jump = Jumps.edit
 	if not jump or Jumps.isLocked() or jump.type == kind then return end
+	if standsOnGround(kind) and not standsOnGround(jump.type) then Jumps.findRoof(jump) end
 	changeShape(function() jump.type = kind end)
 	if Jumps.isTilted(jump) and jump.blowEnds == 0 then Jumps.layAcross() end
 end
@@ -342,7 +385,12 @@ end
 -- Blow: tilt the tube the way the remembered car lies
 function Jumps.setTilt(tilted)
 	local jump = Jumps.edit
-	if not jump or jump.kind ~= "blow" or Jumps.isLocked() then return end
+	if not jump or not KINDS[jump.kind].tube or Jumps.isLocked() then return end
+	if tilted then
+		-- Without a remembered car it is always placed anew when switched on, also if the marker has been moved since
+		if jump.kind ~= "blow" then jump.blowEnds = 0 end
+		Jumps.findRoof(jump)
+	end
 	changeShape(function() jump.blowTilt = tilted and 1 or 0 end)
 	if Jumps.isTilted(jump) and jump.blowEnds == 0 then Jumps.layAcross() end
 end
@@ -467,13 +515,13 @@ function Jumps.revert()
 	for value in string.gmatch(jump.saved, "[^,]+") do
 		values[#values + 1] = tonumber(value)
 	end
-	local info, line = KINDS[jump.kind], false
+	local info, line, missing = KINDS[jump.kind], false, {}
 	if #values < 3 + info.savedMinimum then return msg("The remembered state cannot be read.") end
 	Jumps.releaseSelection()
 	for i, field in ipairs(info.saved) do
 		local value = values[3 + i]
 		if value == nil then
-			-- older states do not know this field yet, it stays as it is
+			missing[field] = true -- older states do not know this field yet, it stays as it is
 		elseif field == "visible" then
 			jump.visible = value == 1
 		elseif field == "jumpLine" then
@@ -484,11 +532,15 @@ function Jumps.revert()
 			jump[field] = value
 		end
 	end
-	if jump.kind == "blow" and #values < 3 + #info.saved then jump.blowEnds = 0 end -- there were no separate ends back then
+	if missing.backOwn then jump.backOwn = 1 end -- back then backPower was always used
+	if missing.blowEnds then
+		jump.blowEnds = 0
+		if jump.kind ~= "blow" then jump.blowTilt = standsOnGround(jump.type) and 0 or 1 end
+	end -- there were no separate ends back then
 	setElementPosition(jump.marker, values[1], values[2], values[3])
 	jump.newPosition = {values[1], values[2], values[3]}
 	Jumps.lookChanged()
-	if jump.kind ~= "back" and jump.kind ~= "stop" then Jumps.setLine(jump, line) end
+	if jump.jumpLine then Jumps.setLine(jump, line) end
 	Jumps.setLocked(jump, true)
 	Panel.refresh()
 	msg("Changes discarded. The marker is back to how it was before editing, and locked.")
@@ -506,6 +558,8 @@ local function createBackwards(x, y, z)
 		size = CONFIG.MARKER_SIZE,
 		color = CONFIG.BACK_COLOR,
 		backPower = 100,
+		backOwn = defaults.back.backOwn,
+		backSpeed = round(defaults.back.backSpeed),
 		jumpDone = 0,
 	}, false)
 end
@@ -715,7 +769,7 @@ end)
 local objects, objectsUpdated = {}, 0
 
 -- Hits objects the way you see them. This way objects without collision count, too
-local function traceMesh(cx, cy, cz, dx, dy, dz)
+local function traceMesh(cx, cy, cz, dx, dy, dz, only)
 	if not processLineAgainstMesh then return nil end
 	if getTickCount() - objectsUpdated > 300 then
 		objectsUpdated = getTickCount()
@@ -723,15 +777,16 @@ local function traceMesh(cx, cy, cz, dx, dy, dz)
 	end
 	local dimension, range = getElementDimension(localPlayer), CONFIG.MESH_RANGE
 	local ex, ey, ez = cx + dx * range, cy + dy * range, cz + dz * range
-	local best, bx, by, bz = range, nil, nil, nil
-	for _, object in ipairs(objects) do
+	local best, bx, by, bz, found = range, nil, nil, nil, nil
+	for _, object in ipairs(only or objects) do
 		if isElement(object) and getElementDimension(object) == dimension then
 			local ox, oy, oz = getElementPosition(object)
 			local scale = getObjectScale(object) or 1
 			-- Rough filter: distance of the object center to the ray
 			local along = math.max(0, math.min(range, (ox - cx) * dx + (oy - cy) * dy + (oz - cz) * dz))
 			local away = getDistanceBetweenPoints3D(ox, oy, oz, cx + dx * along, cy + dy * along, cz + dz * along)
-			if scale > 0.01 and away <= (getElementRadius(object) or 100) * scale * 1.5 + 5 then
+			-- A text box should lie on the track, not on the letters of other texts
+			if scale > 0.01 and away <= (getElementRadius(object) or 100) * scale * 1.5 + 5 and not (Jumps.kind == "text" and getElementData(object, "textGroup")) then
 				-- MTA checks the model at its original size, so the ray is converted to match
 				local hit, _, _, _, _, x, y, z = processLineAgainstMesh(object,
 					(cx - ox) / scale + ox, (cy - oy) / scale + oy, (cz - oz) / scale + oz,
@@ -740,13 +795,13 @@ local function traceMesh(cx, cy, cz, dx, dy, dz)
 					x, y, z = (x - ox) * scale + ox, (y - oy) * scale + oy, (z - oz) * scale + oz
 					local distance = getDistanceBetweenPoints3D(cx, cy, cz, x, y, z)
 					if distance < best then
-						best, bx, by, bz = distance, x, y, z
+						best, bx, by, bz, found = distance, x, y, z, object
 					end
 				end
 			end
 		end
 	end
-	return bx, by, bz, best
+	return bx, by, bz, best, found
 end
 
 -- Point below the cursor or crosshair. If nothing is there, the camera position counts (points in the air)
@@ -765,14 +820,14 @@ local function aim()
 	local length = math.sqrt(dx * dx + dy * dy + dz * dz)
 	if length < 0.001 then return cx, cy, cz, false end
 	dx, dy, dz = dx / length, dy / length, dz / length
-	local mx, my, mz, distance = traceMesh(cx, cy, cz, dx, dy, dz)
+	local mx, my, mz, distance, object = traceMesh(cx, cy, cz, dx, dy, dz)
 	-- If a visible object is hit, only the game world can be in front of it, not an invisible collision
-	local hit, x, y, z = processLineOfSight(cx, cy, cz, cx + dx * 1000, cy + dy * 1000, cz + dz * 1000,
+	local hit, x, y, z, element = processLineOfSight(cx, cy, cz, cx + dx * 1000, cy + dy * 1000, cz + dz * 1000,
 		true, true, false, not mx, true, false, false, false, localPlayer)
 	if mx and (not hit or distance < getDistanceBetweenPoints3D(cx, cy, cz, x, y, z)) then
-		return mx, my, mz, true
+		return mx, my, mz, true, object
 	end
-	if hit then return x, y, z, true end
+	if hit then return x, y, z, true, element end
 	return cx, cy, cz, false
 end
 
@@ -791,28 +846,50 @@ local function getMarkers()
 end
 
 -- The toolkit draws the tilted tubes in the editor and in the quick test. In the full map test the blow.lua of the map does it
-function BlowCheck.getMarkers()
+local byKind, byKindFrom = {}, nil -- sorted by function, new after every search
+
+local function listMarkers(kind)
 	local list = {}
 	if not isInEditorDimension() then return list end
-	for _, marker in ipairs(getMarkers()) do
-		if isElement(marker) and getKind(marker) == "blow" then list[#list + 1] = marker end
+	local all = getMarkers()
+	if byKindFrom ~= all then
+		byKind, byKindFrom = {}, all
+		for _, marker in ipairs(all) do
+			local own = isElement(marker) and getKind(marker)
+			if own then
+				byKind[own] = byKind[own] or {}
+				table.insert(byKind[own], marker)
+			end
+		end
+	end
+	for _, marker in ipairs(byKind[kind] or {}) do
+		if isElement(marker) then list[#list + 1] = marker end
 	end
 	return list
 end
 
-BlowCheck.getColor = getLookColor
+function BlowCheck.getMarkers() return listMarkers("blow") end
+function Backwards.getMarkers() return listMarkers("back") end
+function SpeedBoost.getMarkers() return listMarkers("boost") end
+function SlowbugFix.getMarkers() return listMarkers("sf") end
+
+BlowCheck.getColor, Backwards.getColor, SlowbugFix.getColor, SpeedBoost.getColor = getLookColor, getLookColor, getLookColor, getLookColor
 
 -- Hide cylinders that have a tilted tube drawn instead. Color changes made in the editor still arrive
 local function updateTubes()
-	for _, marker in ipairs(BlowCheck.getMarkers()) do
-		local r, g, b, alpha = getMarkerColor(marker)
-		if BlowCheck.getSettings(marker).tilt > 0 then
-			if alpha ~= TUBE_ALPHA and alpha > 0 then
-				tubeAlpha[marker] = alpha
-				setMarkerColor(marker, r, g, b, TUBE_ALPHA)
+	for _, owner in ipairs({BlowCheck, Backwards, SlowbugFix, SpeedBoost}) do
+		for _, marker in ipairs(owner.getMarkers()) do
+			local r, g, b, alpha = getMarkerColor(marker)
+			local isTube
+			if owner == BlowCheck then isTube = BlowCheck.getSettings(marker).tilt > 0 else isTube = owner.getTube(marker) ~= nil end
+			if isTube then
+				if alpha ~= TUBE_ALPHA and alpha > 0 then
+					tubeAlpha[marker] = alpha
+					setMarkerColor(marker, r, g, b, TUBE_ALPHA)
+				end
+			elseif alpha == TUBE_ALPHA then
+				setMarkerColor(marker, r, g, b, tubeAlpha[marker] or 255)
 			end
-		elseif alpha == TUBE_ALPHA then
-			setMarkerColor(marker, r, g, b, tubeAlpha[marker] or 255)
 		end
 	end
 end
@@ -918,7 +995,7 @@ end
 -- Lay the tube across the driving direction from edge to edge, so nobody can pass beside, below or above it
 function Jumps.layAcross()
 	local jump = Jumps.edit
-	if not jump or jump.kind ~= "blow" or Jumps.isLocked() then return end
+	if not jump or not KINDS[jump.kind].tube or Jumps.isLocked() then return end
 	if not Jumps.isTilted(jump) then
 		changeShape(function()
 			if not standsOnGround(jump.type) then jump.type = "cylinder" end
@@ -929,7 +1006,18 @@ function Jumps.layAcross()
 	local function getSide(x, y, z)
 		return normalize(y * roof[3] - z * roof[2], z * roof[1] - x * roof[3], x * roof[2] - y * roof[1])
 	end
-	local side = getSide(jump.blowDX, jump.blowDY, jump.blowDZ) or getSide(jump.blowFX, jump.blowFY, jump.blowFZ) or {1, 0, 0}
+	local side
+	if jump.kind == "blow" then
+		side = getSide(jump.blowDX, jump.blowDY, jump.blowDZ) or getSide(jump.blowFX, jump.blowFY, jump.blowFZ)
+	elseif jump.kind == "sf" then
+		local angle, pitch = math.rad(jump.flyAngle), math.rad(jump.flyPitch)
+		side = getSide(-math.sin(angle) * math.cos(pitch), math.cos(angle) * math.cos(pitch), math.sin(pitch))
+	else
+		-- Backwards and Boost do not remember a direction, so it depends on where you are looking
+		local cx, cy, cz, lx, ly, lz = getCameraMatrix()
+		side = getSide(lx - cx, ly - cy, lz - cz)
+	end
+	side = side or getSide(0, 1, 0) or {1, 0, 0}
 	local x, y, z = getElementPosition(jump.marker)
 	local center = {x + roof[1], y + roof[2], z + roof[3]}
 	-- Markers placed while driving are a bit ahead of the car, so in bends they are not exactly on the track
@@ -1035,14 +1123,14 @@ local function isOverGUI()
 	return ok and element and true or false
 end
 
--- All markers of this function for the list, sorted by number. Jumps and stop markers share one list
+-- All markers of this function for the list, sorted by number. Jumps, stop and boost markers share one list
 function Jumps.list(kind)
 	kind = kind or Jumps.kind
-	if kind == "stop" then kind = "jump" end
+	if kind == "stop" or kind == "boost" then kind = "jump" end
 	local list = {}
 	for i, marker in ipairs(getMarkers()) do
 		local jump = isElement(marker) and Jumps.read(marker)
-		if jump and (jump.kind == kind or kind == "jump" and jump.kind == "stop") then
+		if jump and (jump.kind == kind or kind == "jump" and (jump.kind == "stop" or jump.kind == "boost")) then
 			local title = KINDS[jump.kind].name
 			local id = getElementID(marker) or ""
 			local number = tonumber(string.match(id, "%((%d+)%)$"))
@@ -1109,6 +1197,7 @@ local function onPress()
 		return Jumps.openList()
 	end
 	if isChoosing() then return cancelChoice() end
+	if Jumps.kind == "text" then return Write.press() end
 
 	local marker = pick()
 	if marker then return Jumps.open(marker) end
@@ -1117,8 +1206,12 @@ local function onPress()
 	Jumps.releaseSelection()
 	z = z + (ground and CONFIG.START_ABOVE_GROUND or 0)
 	if Jumps.kind == "stop" then
-		msg("Stop marker placed. For normal jumps, open the window (Ctrl+J) and choose #FFA500Jump #FFFFFFnext to the tab Stop.")
+		msg("Stop marker placed. For normal jumps, open the window (Ctrl+J) and choose the tab #FFA500Jump #FFFFFFagain.")
 		return createStop(x, y, z)
+	elseif Jumps.kind == "boost" then
+		msg("Boost marker placed. For normal jumps, open the window (Ctrl+J) and choose the tab #FFA500Jump #FFFFFFagain.")
+		pending = {x, y, z}
+		return createWithDefaults("boost", x, y, z, CONFIG.MARKER_SIZE, CONFIG.BOOST_COLOR, {})
 	elseif Jumps.kind == "back" then
 		msg("Backwards marker placed. The tab at the top of the window (Ctrl+J) decides what #FFA500J #FFFFFFplaces.")
 		return createBackwards(x, y, z)
@@ -1278,7 +1371,7 @@ end
 local function findSizeButton()
 	local px, py = getCursorPixels()
 	for _, marker in ipairs(getMarkers()) do
-		local jump = isElement(marker) and getKind(marker) == "blow" and Jumps.read(marker)
+		local jump = isElement(marker) and getMarkerType(marker) == "cylinder" and (KINDS[getKind(marker)] or {}).tube and Jumps.read(marker)
 		for _, button in ipairs(jump and getSizeButtons(jump) or {}) do
 			if math.abs(button[1] - px) <= CONFIG.TUBE_BUTTON / 2 and math.abs(button[2] - py) <= CONFIG.TUBE_BUTTON / 2 then return marker, button[3] end
 		end
@@ -1321,6 +1414,162 @@ local function finishResize()
 	end
 end
 
+-- Surface below a target, so the ring lies flat against walls and wallrides ----------------------------------
+
+local RING_RADIUS, RING_POINTS = 2, 16
+local AXES = {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}}
+local surfaces = {} -- [start marker or "preview"] = {x, y, z, normal, ring, time}
+local surfaceChecked = 0
+
+addEventHandler("onClientElementDestroy", root, function()
+	surfaces[source] = nil
+end)
+
+-- Objects that may reach this point
+local function getObjectsAt(x, y, z)
+	local list = {}
+	for _, object in ipairs(getElementsByType("object", root, true)) do
+		local ox, oy, oz = getElementPosition(object)
+		if getDistanceBetweenPoints3D(x, y, z, ox, oy, oz) <= (getElementRadius(object) or 100) * (getObjectScale(object) or 1) * 1.5 + 5 then
+			list[#list + 1] = object
+		end
+	end
+	return list
+end
+
+-- Probe from range in front to range behind in direction -d. near = also check objects without collision
+local function probe(x, y, z, d, range, near)
+	local sx, sy, sz = x + d[1] * range, y + d[2] * range, z + d[3] * range
+	if near then
+		local mx, my, mz, distance = traceMesh(sx, sy, sz, -d[1], -d[2], -d[3], near)
+		if mx and distance <= range * 2 then return mx, my, mz end
+	end
+	local hit, hx, hy, hz, _, nx, ny, nz = processLineOfSight(sx, sy, sz, x - d[1] * range, y - d[2] * range, z - d[3] * range,
+		true, false, false, true, true, false, false, false, localPlayer)
+	if hit then return hx, hy, hz, nx and normalize(nx, ny, nz) end
+end
+
+-- Visible models do not tell their slope, it results from two points next to it
+local function getMeshNormal(x, y, z, d, a, b, near)
+	local function beside(v)
+		for _, step in ipairs({0.3, -0.3}) do
+			local px, py, pz = probe(x + v[1] * step, y + v[2] * step, z + v[3] * step, d, 1, near)
+			if px then return px - x, py - y, pz - z end
+		end
+	end
+	local ax, ay, az = beside(a)
+	local bx, by, bz = beside(b)
+	if not ax or not bx then return nil end
+	return normalize(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
+end
+
+-- Slope of the surface this point lies on, nil = in the air
+local function findNormal(x, y, z, near)
+	local best, bestDistance = nil, 0.15
+	for i, axis in ipairs(AXES) do
+		for sign = 1, -1, -2 do
+			local d = {axis[1] * sign, axis[2] * sign, axis[3] * sign}
+			local hx, hy, hz, normal = probe(x, y, z, d, 0.5, near)
+			local distance = hx and getDistanceBetweenPoints3D(x, y, z, hx, hy, hz)
+			if distance and distance < bestDistance then
+				normal = normal or getMeshNormal(hx, hy, hz, d, AXES[i % 3 + 1], AXES[(i + 1) % 3 + 1], near)
+				if normal then best, bestDistance = normal, distance end
+			end
+		end
+	end
+	return best
+end
+
+-- For text_c.lua: slope of the surface at this point, nil = in the air
+function Jumps.getNormal(x, y, z)
+	local normal = findNormal(x, y, z)
+	if normal then return normal end
+	local near = getObjectsAt(x, y, z)
+	return #near > 0 and findNormal(x, y, z, near) or nil
+end
+
+-- The held mouse button belongs to the toolkit, the editor does not select anything meanwhile
+function Jumps.holdMouse()
+	mouseHeld, lastClick = "mouse1", nil
+end
+
+Jumps.aim, Jumps.isOverGUI, Jumps.isTyping, Jumps.isInEditorDimension = aim, isOverGUI, isTyping, isInEditorDimension
+
+-- Put the ring on the surface point by point, so it follows a curve as well. Everything relative to the target
+local function buildSurface(x, y, z, cx, cy, cz)
+	local near
+	local normal = findNormal(x, y, z)
+	if not normal then
+		near = getObjectsAt(x, y, z)
+		normal = #near > 0 and findNormal(x, y, z, near) or nil
+	end
+	local ring = {}
+	local n = normal or {0, 0, 1}
+	-- Always on the side the camera is on
+	if normal and n[1] * (cx - x) + n[2] * (cy - y) + n[3] * (cz - z) < 0 then n = {-n[1], -n[2], -n[3]} end
+	local u = math.abs(n[3]) > 0.999 and {1, 0, 0} or normalize(-n[2], n[1], 0)
+	local w = {n[2] * u[3] - n[3] * u[2], n[3] * u[1] - n[1] * u[3], n[1] * u[2] - n[2] * u[1]}
+	for i = 1, RING_POINTS do
+		local angle = i / RING_POINTS * math.pi * 2
+		local c, s = math.cos(angle) * RING_RADIUS, math.sin(angle) * RING_RADIUS
+		local px, py, pz = u[1] * c + w[1] * s, u[2] * c + w[2] * s, u[3] * c + w[3] * s
+		if normal then
+			local hx, hy, hz = probe(x + px, y + py, z + pz, n, 1.5, near)
+			if hx then px, py, pz = hx - x, hy - y, hz - z end
+		end
+		ring[i] = {px + n[1] * 0.1, py + n[2] * 0.1, pz + n[3] * 0.1}
+	end
+	return {x = x, y = y, z = z, normal = n, found = normal ~= nil, ring = ring, time = getTickCount()}
+end
+
+-- Remembered, so it is not probed again every frame
+local function getSurface(key, x, y, z)
+	local surface, now = surfaces[key], getTickCount()
+	local cx, cy, cz = getCameraMatrix()
+	if surface then
+		local n, age = surface.normal, now - surface.time
+		local moved = x ~= surface.x or y ~= surface.y or z ~= surface.z
+		local behind = surface.found and n[1] * (cx - x) + n[2] * (cy - y) + n[3] * (cz - z) < 0
+		-- Check now and then whether the object below has moved, but only one target per frame
+		local old = age > 1000 and surfaceChecked ~= now
+		if not ((moved or behind) and age >= 50 or old) then return surface end
+		if old then surfaceChecked = now end
+	end
+	surfaces[key] = buildSurface(x, y, z, cx, cy, cz)
+	return surfaces[key]
+end
+
+-- With a teleport the car stands upright, only the ring lies on the surface
+local function getTargetNormal(jump)
+	local surface = surfaces[jump.marker or "preview"]
+	if not surface or jump.kind == "tele" and jump.teleKeep ~= 1 then return 0, 0, 1 end
+	return unpack(surface.normal)
+end
+
+-- Backwards and SF: direction away from the track, taken from the closest surface around the marker. Blow uses the roof of the remembered car
+function Jumps.findRoof(jump)
+	if jump.kind == "blow" or not jump.blowTilt or jump.blowEnds == 1 then return end
+	local x, y, z = getElementPosition(jump.marker)
+	if standsOnGround(getMarkerType(jump.marker)) then z = z + CONFIG.START_ABOVE_GROUND end
+	local near = getObjectsAt(x, y, z)
+	if #near == 0 then near = nil end
+	local best, bestDistance = nil, 6
+	for dx = -1, 1 do
+		for dy = -1, 1 do
+			for dz = -1, 1 do
+				local d = normalize(dx, dy, dz)
+				local hx, hy, hz
+				if d then hx, hy, hz = probe(x - d[1] * 3, y - d[2] * 3, z - d[3] * 3, d, 3, near) end
+				local distance = hx and getDistanceBetweenPoints3D(x, y, z, hx, hy, hz)
+				if distance and distance < bestDistance then best, bestDistance = {hx, hy, hz}, distance end
+			end
+		end
+	end
+	local n = best and (findNormal(best[1], best[2], best[3]) or near and findNormal(best[1], best[2], best[3], near)) or {0, 0, 1}
+	if best and n[1] * (x - best[1]) + n[2] * (y - best[2]) + n[3] * (z - best[3]) < 0 then n = {-n[1], -n[2], -n[3]} end
+	for i, field in ipairs({"blowUX", "blowUY", "blowUZ"}) do setField(jump, field, n[i]) end
+end
+
 local foundEnd -- 1 or 2: findTarget found this end of a tube, nil: a normal target
 
 -- Start marker of the jump whose target is being pointed at (cursor or crosshair)
@@ -1340,7 +1589,10 @@ local function findTarget()
 	for _, marker in ipairs(getMarkers()) do
 		local jump = isElement(marker) and Jumps.read(marker)
 		if jump then
-			if KINDS[jump.kind].target and jump.jumpDone ~= 1 and isShown(jump) then check(marker, jump.jumpX, jump.jumpY, jump.jumpZ + 0.5) end
+			if KINDS[jump.kind].target and jump.jumpDone ~= 1 and isShown(jump) then
+				local nx, ny, nz = getTargetNormal(jump)
+				check(marker, jump.jumpX + nx * 0.5, jump.jumpY + ny * 0.5, jump.jumpZ + nz * 0.5)
+			end
 			if Jumps.isTilted(jump) and jump.jumpDone ~= 1 and isShown(jump) then
 				for index, point in ipairs(Jumps.getEnds(jump)) do check(marker, point[1], point[2], point[3], index) end
 			end
@@ -1390,25 +1642,79 @@ local function getDoubleClicked()
 	return marker
 end
 
--- Del: the marker under a tube cannot be selected in the editor. Deletes the tube whose buttons are
--- pointed at, otherwise the one opened in the window. false = this is up to the editor
-local function deleteTube()
-	if exports.editor_main:getSelectedElement() or isChoosing() or mouseHeld then return false end
-	local marker = not isOverGUI() and findSizeButton() or Jumps.edit and Jumps.isTilted(Jumps.edit) and Jumps.edit.marker
+-- Tube under the mouse cursor or crosshair, the closest one counts
+local function findTube()
+	local cx, cy, cz, lx, ly, lz = getCameraMatrix()
+	if isCursorShowing() then
+		local _, _, wx, wy, wz = getCursorPosition()
+		lx, ly, lz = wx, wy, wz
+	end
+	local ray = normalize(lx - cx, ly - cy, lz - cz)
+	if not ray then return nil end
+	local x, y, z, found = aim()
+	local wall = found and getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) or CONFIG.GRAB_DISTANCE
+	local best, bestDistance = nil, CONFIG.GRAB_DISTANCE
+	for _, marker in ipairs(getMarkers()) do
+		local jump = isElement(marker) and getMarkerType(marker) == "cylinder" and (KINDS[getKind(marker)] or {}).tube and Jumps.read(marker)
+		if jump and Jumps.isTilted(jump) then
+			local a, b = unpack(Jumps.getEnds(jump))
+			local size, length = getMarkerSize(marker), getDistanceBetweenPoints3D(a[1], a[2], a[3], b[1], b[2], b[3])
+			local axis = normalize(b[1] - a[1], b[2] - a[2], b[3] - a[3]) or {0, 0, 1}
+			local ox, oy, oz = cx - a[1], cy - a[2], cz - a[3]
+			local slope = ray[1] * axis[1] + ray[2] * axis[2] + ray[3] * axis[3]
+			local alongRay, alongAxis = ray[1] * ox + ray[2] * oy + ray[3] * oz, axis[1] * ox + axis[2] * oy + axis[3] * oz
+			local function pointAt(t)
+				t = math.max(0, math.min(length, t))
+				return a[1] + axis[1] * t, a[2] + axis[2] * t, a[3] + axis[3] * t
+			end
+			-- With the camera inside the tube you are pointing at something else
+			local px, py, pz = pointAt(alongAxis)
+			local outside = getDistanceBetweenPoints3D(cx, cy, cz, px, py, pz) > size
+			px, py, pz = pointAt(slope * slope > 0.9999 and 0 or (alongAxis - slope * alongRay) / (1 - slope * slope))
+			local distance = ray[1] * (px - cx) + ray[2] * (py - cy) + ray[3] * (pz - cz)
+			if outside and distance > 0 and distance < bestDistance and distance < wall + size
+				and getDistanceBetweenPoints3D(px, py, pz, cx + ray[1] * distance, cy + ray[2] * distance, cz + ray[3] * distance) <= size then
+				best, bestDistance = marker, distance
+			end
+		end
+	end
+	return best
+end
+
+-- Del deletes with every function: the selected marker, otherwise the tube whose buttons you point at, otherwise the one
+-- opened in the window, otherwise the tube you point at. false = this is up to the editor
+local function deleteMarker()
+	if isChoosing() or mouseHeld then return false end
+	local selected = exports.editor_main:getSelectedElement()
+	local marker = selected
+	if selected then
+		if not isElement(selected) or getElementType(selected) ~= "marker" or not getKind(selected) then return false end
+	else
+		local over = isOverGUI()
+		marker = not over and findSizeButton() or Jumps.edit and Jumps.edit.marker or not over and findTube()
+		-- The editor does not select locked ones, so at least say why nothing happens
+		if not marker and lockedClick and isElement(lockedClick.marker) and tonumber(getElementData(lockedClick.marker, "jumpDone")) == 1 then marker = lockedClick.marker end
+	end
 	if not marker or not isElement(marker) then return false end
 	if tonumber(getElementData(marker, "jumpDone")) == 1 then
 		msg("The marker is locked. To delete it, click #FFA500Edit #FFFFFFin the menu first.")
 		return true
 	end
+	local name = KINDS[getKind(marker)].name
+	if selected then
+		pcall(function() exports.editor_gui:restoreSelectedElement() end) -- closes the properties window of the editor
+		Jumps.releaseSelection()
+	end
 	if Jumps.edit and Jumps.edit.marker == marker then Jumps.close() end
 	triggerServerEvent("doDestroyElement", marker, true) -- true = even without selecting it
-	msg("Blow marker deleted.")
+	msg(name .. " marker deleted.")
 	return true
 end
 
 addEventHandler("onClientKey", root, function(key, pressed)
+	if Jumps.kind == "text" and Write.onKey(key, pressed) then return end
 	if key == "delete" then
-		if pressed and not isTyping() and isMapping() and deleteTube() then cancelEvent() end
+		if pressed and not isTyping() and isMapping() and deleteMarker() then cancelEvent() end
 		return
 	end
 	if key == CONFIG.KEY then
@@ -1444,6 +1750,8 @@ addEventHandler("onClientKey", root, function(key, pressed)
 		end
 		return
 	end
+	-- Click in the map: this leaves a text field in the window. Otherwise Del would only delete characters in there
+	if key == "mouse1" and not isOverGUI() then Panel.leaveEdit() end
 	if key == "mouse1" and not isChoosing() and not isTyping() and isMapping() and not isOverGUI() then
 		local tube, way = findSizeButton()
 		-- If something is attached to the mouse, the click belongs to the editor
@@ -1532,6 +1840,25 @@ local function drawRing(x, y, z, color)
 	end
 end
 
+-- Ring around a target, adapts to the surface
+local function drawTargetRing(jump, color)
+	local x, y, z = jump.jumpX, jump.jumpY, jump.jumpZ
+	local ring = getSurface(jump.marker or "preview", x, y, z).ring
+	local last = ring[#ring]
+	for _, point in ipairs(ring) do
+		dxDrawLine3D(x + last[1], y + last[2], z + last[3], x + point[1], y + point[2], z + point[3], color, 4)
+		last = point
+	end
+end
+
+-- Handle for moving, stands upright on the surface
+local function drawTargetHandle(jump, color, width)
+	local x, y, z = jump.jumpX, jump.jumpY, jump.jumpZ
+	local nx, ny, nz = getTargetNormal(jump)
+	dxDrawLine3D(x + nx * 0.2, y + ny * 0.2, z + nz * 0.2, x + nx * 0.8, y + ny * 0.8, z + nz * 0.8, color, width)
+	return x + nx * 0.8, y + ny * 0.8, z + nz * 0.8 + 0.7
+end
+
 local function drawText(x, y, z, text)
 	local sx, sy = getScreenFromWorldPosition(x, y, z)
 	if not sx then return end
@@ -1548,12 +1875,10 @@ local function drawFlight(flight, jump, active, hovered)
 		dxDrawLine3D(lastX, lastY, lastZ, x, y, z, color, active and 6 or 4)
 		lastX, lastY, lastZ = x, y, z
 	end
-	drawRing(jump.jumpX, jump.jumpY, jump.jumpZ, hovered and tocolor(255, 255, 255) or color)
-	-- Handle for moving it
-	dxDrawLine3D(jump.jumpX, jump.jumpY, jump.jumpZ + 0.2, jump.jumpX, jump.jumpY, jump.jumpZ + 0.8,
-		hovered and tocolor(255, 255, 255) or active and color or tocolor(0, 160, 255, 255), hovered and 26 or 20)
+	drawTargetRing(jump, hovered and tocolor(255, 255, 255) or color)
+	local textX, textY, textZ = drawTargetHandle(jump, hovered and tocolor(255, 255, 255) or active and color or tocolor(0, 160, 255, 255), hovered and 26 or 20)
 	if active or hovered then
-		drawText(jump.jumpX, jump.jumpY, jump.jumpZ + 1.5, hovered and "Target: left click to move" or flight.boost and "Direction" or "Target")
+		drawText(textX, textY, textZ, hovered and "Target: left click to move" or flight.boost and "Direction" or "Target")
 	end
 	if not active then return end
 	if flight.boost then
@@ -1576,7 +1901,7 @@ local function drawTeleport(x, y, z, jump, active, hovered)
 	dxDrawLine3D(x, y, z, tx, ty, tz + 0.5, color, active and 6 or 4)
 	local outline = hovered and tocolor(255, 255, 255) or color
 	if jump.teleKeep == 1 then
-		drawRing(tx, ty, tz, outline)
+		drawTargetRing(jump, outline)
 	else
 		local angle = math.rad(jump.teleAngle)
 		local fx, fy = -math.sin(angle), math.cos(angle)
@@ -1594,14 +1919,62 @@ local function drawTeleport(x, y, z, jump, active, hovered)
 		line(2.5, -1.1, 4, 0)
 		line(2.5, 1.1, 4, 0)
 	end
-	-- Handle for moving it
-	dxDrawLine3D(tx, ty, tz + 0.2, tx, ty, tz + 0.8, hovered and tocolor(255, 255, 255) or active and color or tocolor(180, 90, 255, 255), hovered and 26 or 20)
+	local textX, textY, textZ = drawTargetHandle(jump, hovered and tocolor(255, 255, 255) or active and color or tocolor(180, 90, 255, 255), hovered and 26 or 20)
 	if active or hovered then
-		drawText(tx, ty, tz + 1.5, hovered and "Target: left click to move" or "Teleport target")
+		drawText(textX, textY, textZ, hovered and "Target: left click to move" or "Teleport target")
 	end
 end
 
--- Backwards and Stop: only a caption while the marker is open or invisible
+-- Tube: handles at both ends and buttons in the middle. hovered = this end is being pointed at
+local hoveredButton, hoveredWay -- button under the mouse cursor, searched once per frame
+
+local function drawTubeTools(jump, hovered)
+	if not Jumps.isTilted(jump) or not isShown(jump) then return end
+	local active = jump == Jumps.edit
+	if isShown(jump) and Jumps.isTilted(jump) and jump.jumpDone ~= 1 then
+		-- Handles at both ends of the tube
+		local dragged = Jumps.endDrag and Jumps.endDrag.jump.marker == jump.marker and Jumps.endDrag.index
+		for index, point in ipairs(Jumps.getEnds(jump)) do
+			local marked = index == (dragged or hovered)
+			dxDrawLine3D(point[1], point[2], point[3] - 0.3, point[1], point[2], point[3] + 0.3,
+				marked and tocolor(255, 255, 255) or tocolor(255, 165, 0), marked and 26 or 20)
+			-- A dot in front, so the end can be seen even if it is inside the track
+			local sx, sy = getScreenFromWorldPosition(point[1], point[2], point[3])
+			if sx then dxDrawRectangle(sx - 6, sy - 6, 12, 12, marked and tocolor(255, 255, 255) or tocolor(255, 165, 0)) end
+			if active or marked then
+				drawText(point[1], point[2], point[3] + 1.2, "End " .. index .. (dragged == index and ": Shift = on the track" or marked and ": hold and drag" or ""))
+			end
+		end
+	end
+	-- Buttons in the middle
+	local overButton, overWay = hoveredButton, hoveredWay
+	for _, button in ipairs(getSizeButtons(jump)) do
+		local size, sx, sy = CONFIG.TUBE_BUTTON, button[1], button[2]
+		local over = overButton == jump.marker and overWay == button[3]
+		dxDrawRectangle(sx - size / 2, sy - size / 2, size, size, over and tocolor(255, 165, 0) or tocolor(22, 26, 34, 220))
+		local color = over and tocolor(22, 26, 34) or tocolor(255, 255, 255)
+		if button[3] == 0 then
+			-- Pencil
+			dxDrawLine(sx - 3, sy + 3, sx + 5, sy - 5, color, 5)
+			dxDrawLine(sx - 7, sy + 7, sx - 4, sy + 4, color, 2)
+		else
+			dxDrawText(button[3] < 0 and "-" or "+", sx - size / 2, sy - size / 2, sx + size / 2, sy + size / 2, color, 1.8, "default-bold", "center", "center")
+		end
+		if over then
+			local text = button[3] == 0 and (jump.jumpDone == 1 and "Click = menu (locked)" or "Click = menu, drag = move, Del = delete")
+				or string.format("%s (%.1f m)", button[3] < 0 and "Thinner" or "Thicker", getMarkerSize(jump.marker))
+			dxDrawText(text, sx + 1, sy + size + 1, sx + 1, sy + size + 1, tocolor(0, 0, 0, 220), 1.2, "default-bold", "center", "top")
+			dxDrawText(text, sx, sy + size, sx, sy + size, tocolor(255, 255, 255), 1.2, "default-bold", "center", "top")
+		end
+	end
+end
+
+function Jumps.getBackText(jump)
+	if jump.backOwn ~= 1 then return string.format("Backwards: %.0f km/h", jump.backSpeed) end
+	return jump.backPower == 100 and "Backwards: same speed" or string.format("Backwards: %.0f %%", jump.backPower)
+end
+
+-- Backwards, Boost and Stop: only a caption while the marker is open or invisible
 local function drawSimple(jump, x, y, z, text)
 	local _, _, _, alpha = getMarkerColor(jump.marker)
 	local active = jump == Jumps.edit
@@ -1670,43 +2043,7 @@ local function drawBlow(jump, x, y, z, hovered)
 		dxDrawLine3D(ex, ey, ez, ex - dx * 1.5 + sx, ey - dy * 1.5 + sy, ez - dz * 1.5 + sz, white, 5)
 		dxDrawLine3D(ex, ey, ez, ex - dx * 1.5 - sx, ey - dy * 1.5 - sy, ez - dz * 1.5 - sz, white, 5)
 	end
-	if isShown(jump) and Jumps.isTilted(jump) and jump.jumpDone ~= 1 then
-		-- Handles at both ends of the tube
-		local dragged = Jumps.endDrag and Jumps.endDrag.jump.marker == jump.marker and Jumps.endDrag.index
-		for index, point in ipairs(Jumps.getEnds(jump)) do
-			local marked = index == (dragged or hovered)
-			dxDrawLine3D(point[1], point[2], point[3] - 0.3, point[1], point[2], point[3] + 0.3,
-				marked and tocolor(255, 255, 255) or tocolor(255, 165, 0), marked and 26 or 20)
-			-- A dot in front, so the end can be seen even if it is inside the track
-			local sx, sy = getScreenFromWorldPosition(point[1], point[2], point[3])
-			if sx then dxDrawRectangle(sx - 6, sy - 6, 12, 12, marked and tocolor(255, 255, 255) or tocolor(255, 165, 0)) end
-			if active or marked then
-				drawText(point[1], point[2], point[3] + 1.2, "End " .. index .. (dragged == index and ": Shift = on the track" or marked and ": hold and drag" or ""))
-			end
-		end
-	end
-	-- Buttons in the middle
-	local overButton, overWay = nil, nil
-	if not Jumps.endDrag and not isChoosing() then overButton, overWay = findSizeButton() end
-	for _, button in ipairs(getSizeButtons(jump)) do
-		local size, sx, sy = CONFIG.TUBE_BUTTON, button[1], button[2]
-		local over = overButton == jump.marker and overWay == button[3]
-		dxDrawRectangle(sx - size / 2, sy - size / 2, size, size, over and tocolor(255, 165, 0) or tocolor(22, 26, 34, 220))
-		local color = over and tocolor(22, 26, 34) or tocolor(255, 255, 255)
-		if button[3] == 0 then
-			-- Pencil
-			dxDrawLine(sx - 3, sy + 3, sx + 5, sy - 5, color, 5)
-			dxDrawLine(sx - 7, sy + 7, sx - 4, sy + 4, color, 2)
-		else
-			dxDrawText(button[3] < 0 and "-" or "+", sx - size / 2, sy - size / 2, sx + size / 2, sy + size / 2, color, 1.8, "default-bold", "center", "center")
-		end
-		if over then
-			local text = button[3] == 0 and (jump.jumpDone == 1 and "Click = menu (locked)" or "Click = menu, drag = move, Del = delete")
-				or string.format("%s (%.1f m)", button[3] < 0 and "Thinner" or "Thicker", getMarkerSize(jump.marker))
-			dxDrawText(text, sx + 1, sy + size + 1, sx + 1, sy + size + 1, tocolor(0, 0, 0, 220), 1.2, "default-bold", "center", "top")
-			dxDrawText(text, sx, sy + size, sx, sy + size, tocolor(255, 255, 255), 1.2, "default-bold", "center", "top")
-		end
-	end
+	drawTubeTools(jump, hovered)
 	if alpha == 0 then
 		drawRing(x, y, z - (flat and 0 or CONFIG.START_ABOVE_GROUND), tocolor(255, 255, 255, 200))
 	end
@@ -1739,6 +2076,8 @@ addEventHandler("onClientRender", root, function()
 		Jumps.retarget, Jumps.grab = nil, nil
 	end
 	local hovered = not isChoosing() and not Jumps.drag and not Jumps.endDrag and not Jumps.resize and findFreeTarget()
+	hoveredButton, hoveredWay = nil, nil
+	if not Jumps.endDrag and not isChoosing() then hoveredButton, hoveredWay = findSizeButton() end
 
 	local cx, cy, cz = getCameraMatrix()
 	for _, marker in ipairs(getMarkers()) do
@@ -1747,11 +2086,22 @@ addEventHandler("onClientRender", root, function()
 			local x, y, z = getElementPosition(marker)
 			followMarker(marker, x, y, z)
 			if jump and jump.kind == "sf" then
-				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then drawSf(jump, x, y, z) end
+				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then
+					drawSf(jump, x, y, z)
+					drawTubeTools(jump, marker == hovered and foundEnd)
+				end
 			elseif jump and jump.kind == "blow" then
 				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then drawBlow(jump, x, y, z, marker == hovered and foundEnd) end
 			elseif jump and jump.kind == "back" then
-				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then drawSimple(jump, x, y, z, string.format("Backwards: %.0f %%", jump.backPower)) end
+				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then
+					drawSimple(jump, x, y, z, Jumps.getBackText(jump))
+					drawTubeTools(jump, marker == hovered and foundEnd)
+				end
+			elseif jump and jump.kind == "boost" then
+				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then
+					drawSimple(jump, x, y, z, jump.boostFixed == 1 and string.format("Boost: %.0f km/h", jump.boostSpeed) or string.format("Boost: +%.0f km/h", jump.boostAdd))
+					drawTubeTools(jump, marker == hovered and foundEnd)
+				end
 			elseif jump and jump.kind == "stop" then
 				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then drawSimple(jump, x, y, z, jump.jumpHold > 0 and string.format("Stop: %.4g s", jump.jumpHold) or "Stop") end
 			elseif jump and (isShown(jump) or jump == Jumps.edit) and (getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE
@@ -1787,7 +2137,7 @@ addEventHandler("onClientRender", root, function()
 		dxDrawLine3D(start[1], start[2], start[3] - 1, start[1], start[2], start[3] + 1, tocolor(0, 255, 0), 10)
 		local far = getDistanceBetweenPoints3D(start[1], start[2], start[3], x, y, z) >= 2
 		if far and (base and base.kind or start.kind) == "tele" then
-			drawTeleport(start[1], start[2], start[3], {jumpX = x, jumpY = y, jumpZ = z,
+			drawTeleport(start[1], start[2], start[3], {kind = "tele", jumpX = x, jumpY = y, jumpZ = z,
 				teleAngle = base and base.teleAngle or Jumps.getCameraAngle(), teleKeep = base and base.teleKeep or 0}, true)
 		elseif far then
 			local jump = {jumpX = x, jumpY = y, jumpZ = z,
