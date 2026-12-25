@@ -4,14 +4,15 @@
 Skin = {}
 
 local screenX, screenY = guiGetScreenSize()
-local SCALE = math.min(1.2, (screenY - 30) / 540) -- everything in the window is this much larger than stated in panel_c.lua
 local HEADER = 12                                 -- our title bar is this much higher than the one of MTA
 local TAB_HEIGHT = 32
+-- Everything in the window is this much bigger than given in panel_c.lua. 725 = height with the biggest tab, without title bar and tabs
+local SCALE = math.min(1.2, (screenY - 30 - HEADER - 2 * TAB_HEIGHT) / 725)
 
 local COLOR = {
 	window = "171B21", card = "1F252D", line = "2E3641", field = "12151A", border = "3A4452",
 	button = "2D3541", hover = "3B4655", accent = "FFA500", accentHover = "FFB733", onAccent = "1A1206",
-	text = "E8ECF1", muted = "9BA6B4", knob = "FFFFFF", off = "465161",
+	text = "E8ECF1", muted = "9BA6B4", knob = "FFFFFF", off = "465161", marked = "6B4A0C",
 }
 
 local native = {}
@@ -41,7 +42,7 @@ end
 local function scaled(x, y, width, height, parent)
 	local px, py = round(x * SCALE), round(y * SCALE)
 	local offset = widgets[parent] and widgets[parent].offset or 0
-	return px, py + offset, round((x + width) * SCALE) - px, round((y + height) * SCALE) - py
+	return px, py + offset, math.max(1, round((x + width) * SCALE) - px), math.max(1, round((y + height) * SCALE) - py)
 end
 
 ---------------------------------------------------------------- Building blocks
@@ -87,6 +88,17 @@ local function rounded(x, y, width, height, parent, color, radius)
 	part(0, radius, radius, height - 2 * radius, "white.png")
 	part(width - radius, radius, radius, height - 2 * radius, "white.png")
 	return box
+end
+
+-- Change the size of an existing area
+local function resizeBox(box, x, y, width, height, radius)
+	for index, part in ipairs({
+		{0, 0, radius, radius}, {width - radius, 0, radius, radius}, {0, height - radius, radius, radius}, {width - radius, height - radius, radius, radius},
+		{radius, 0, width - 2 * radius, height}, {0, radius, radius, height - 2 * radius}, {width - radius, radius, radius, height - 2 * radius},
+	}) do
+		guiSetPosition(box[index], x + part[1], y + part[2], false)
+		guiSetSize(box[index], part[3], part[4], false)
+	end
 end
 
 local function tintBox(box, color)
@@ -137,8 +149,7 @@ function guiCreateWindow(x, y, width, height, title)
 	local w, h = round(width * SCALE), round(height * SCALE) + HEADER
 	-- The right edge and the center stay where they were
 	local window = area(round(clamp(x + width - w, 0, screenX - w)), round(clamp(y - (h - height) / 2, 0, math.max(0, screenY - h))), w, h)
-	rounded(0, 0, w, h, window, COLOR.border, 10)
-	rounded(1, 1, w - 2, h - 2, window, COLOR.window, 10)
+	local border, body = rounded(0, 0, w, h, window, COLOR.border, 10), rounded(1, 1, w - 2, h - 2, window, COLOR.window, 10)
 	image(18, 15, 4, 16, "white.png", window, COLOR.accent)
 	local titleLabel = label(30, 8, w - 48, 30, title, window, fonts.title, COLOR.text)
 	local handle = area(0, 0, w, 40, window)
@@ -148,7 +159,7 @@ function guiCreateWindow(x, y, width, height, title)
 			guiSetPosition(window, round(clamp(wx + cx - mouseX, 60 - w, screenX - 60)), round(clamp(wy + cy - mouseY, 0, screenY - 40)), false)
 		end
 	end)
-	widgets[window] = {label = titleLabel, offset = HEADER}
+	widgets[window] = {label = titleLabel, offset = HEADER, width = w, frame = border, body = body}
 	return window
 end
 
@@ -402,6 +413,7 @@ local function layoutTabs(panel)
 			tab.back = rounded(0, 0, w, TAB_HEIGHT - 3, tab.head, COLOR.button)
 		end
 		tab.label = label(0, 0, w, TAB_HEIGHT - 3, tab.name, tab.head, fonts.bold, COLOR.text, "center")
+		if tab.apart then image(0, 6, 2, TAB_HEIGHT - 15, "white.png", tab.head, COLOR.border) end
 		local hit = area(0, 0, w, TAB_HEIGHT, tab.head)
 		onHover(hit, function(hovered)
 			tab.hovered = hovered
@@ -417,9 +429,9 @@ function guiCreateTabPanel(x, y, width, height, _, parent)
 	local inner = widgets[parent] ~= nil and widgets[parent].isTab == true
 	x, y, width, height = scaled(x, y, width, height, parent)
 	local element = area(x, y, width, height, parent)
-	widgets[element] = {element = element, tabs = {}, width = width, height = height, inner = inner}
+	widgets[element] = {element = element, tabs = {}, width = width, height = height, inner = inner, isPanel = true}
 	if inner then
-		rounded(0, 0, width, height, element, COLOR.card)
+		widgets[element].card = rounded(0, 0, width, height, element, COLOR.card)
 		image(0, TAB_HEIGHT - 1, width, 1, "white.png", element, COLOR.line)
 	end
 	return element
@@ -434,6 +446,16 @@ function guiCreateTab(name, panelElement)
 	layoutTabs(panel)
 	drawTabs(panel)
 	return element
+end
+
+-- Line in front of this tab: it is not a function like the ones before it
+function Skin.setApart(tabElement)
+	local panel = widgets[getElementParent(tabElement)]
+	for _, tab in ipairs(panel.tabs) do
+		if tab.element == tabElement then tab.apart = true end
+	end
+	layoutTabs(panel)
+	drawTabs(panel)
 end
 
 function guiGetSelectedTab(panelElement)
@@ -455,10 +477,17 @@ local ROW_HEIGHT, LIST_HEAD = 30, 28
 -- Shows the rows starting at list.first
 local function drawList(list)
 	local last = math.max(0, #list.rows - #list.lines)
+	if list.reveal and #list.lines > 0 then
+		if list.marked and (list.marked < list.first or list.marked >= list.first + #list.lines) then
+			list.first = list.marked - math.floor(#list.lines / 2)
+		end
+		list.reveal = false
+	end
 	list.first = clamp(list.first, 0, last)
 	for index, line in ipairs(list.lines) do
 		local row = list.rows[list.first + index]
 		native.guiSetVisible(line.element, row ~= nil)
+		for _, element in ipairs(line.mark) do native.guiSetVisible(element, list.marked == list.first + index - 1) end
 		if row then
 			for column, cell in ipairs(line.cells) do
 				local item = row[column] or {}
@@ -478,6 +507,7 @@ end
 local function buildLines(list)
 	for index = 1, math.floor((list.height - LIST_HEAD) / ROW_HEIGHT) do
 		local line = {cells = {}, element = area(0, LIST_HEAD + (index - 1) * ROW_HEIGHT, list.width - 14, ROW_HEIGHT, list.element)}
+		line.mark = {image(0, 0, list.width - 16, ROW_HEIGHT - 1, "white.png", line.element, COLOR.marked), image(0, 0, 4, ROW_HEIGHT - 1, "white.png", line.element, COLOR.accent)}
 		image(6, ROW_HEIGHT - 1, list.width - 26, 1, "white.png", line.element, COLOR.line)
 		for column, info in ipairs(list.columns) do
 			local cell, isName = {}, column == 1
@@ -563,6 +593,14 @@ function guiGridListGetItemData(element, row, column)
 	return cells and cells[column] and cells[column].data
 end
 
+-- Highlight a row (from 0, nil = none), reveal: scroll to it if needed
+function Skin.markRow(element, row, reveal)
+	local list = widgets[element]
+	if list.marked == row and not reveal then return end
+	list.marked, list.reveal = row, reveal
+	dirtyLists[list] = true
+end
+
 function guiGridListGetSelectedItem(element)
 	return widgets[element].row, widgets[element].column
 end
@@ -571,12 +609,158 @@ function guiGridListSetSelectedItem(element, row, column)
 	widgets[element].row, widgets[element].column = row, column
 end
 
+---------------------------------------------------------------- Changing the height
+
+-- Units as in panel_c.lua, rows = how many rows of tabs are added (they always have the same height)
+function Skin.setHeight(element, height, rows)
+	local widget = widgets[element]
+	height = round(height * SCALE) + rows * TAB_HEIGHT + (widget.offset or 0)
+	guiSetSize(element, widget.width, height, false)
+	if widget.isPanel then
+		for _, tab in ipairs(widget.tabs) do guiSetSize(tab.element, widget.width, height - TAB_HEIGHT, false) end
+		if widget.card then resizeBox(widget.card, 0, 0, widget.width, height, 6) end
+		return
+	end
+	resizeBox(widget.frame, 0, 0, widget.width, height, 10)
+	resizeBox(widget.body, 1, 1, widget.width - 2, height - 2, 10)
+	-- The top edge stays where it is. The window only moves up if there is no space left at the bottom
+	local x, y = guiGetPosition(element, false)
+	if y + height > screenY then guiSetPosition(element, x, math.max(0, screenY - height), false) end
+end
+
+function Skin.setY(element, y, rows)
+	local box = widgets[element] and widgets[element].box or element
+	guiSetPosition(box, (guiGetPosition(box, false)), round(y * SCALE) + rows * TAB_HEIGHT + HEADER, false)
+end
+
+---------------------------------------------------------------- Explanations: visible while the cursor is on the exclamation mark
+
+local HELP_SIZE = 16
+local helps = {}    -- element -> exclamation mark behind it
+local help          -- explanation shown right now: {element, text, lines}
+local helpFont = dxCreateFont("font/NotoSans-Regular.ttf", math.floor(10 * SCALE / 1.2 + 0.5)) or "default"
+
+local function showHelp(element, text)
+	return function(hovered)
+		if hovered then
+			help = {element = element, text = type(text) == "function" and text() or text}
+		elseif help and help.element == element then
+			help = nil
+		end
+	end
+end
+
+function Skin.hideHelp()
+	help = nil
+end
+
+-- Explanation on the element itself, for buttons
+function Skin.setHelp(element, text)
+	onHover(element, showHelp(element, text))
+end
+
+-- Place it right behind the text, even when that changes
+local function placeHelp(element)
+	local widget, icon = widgets[element], helps[element]
+	local target = widget and widget.box or element
+	local x, y = guiGetPosition(target, false)
+	local _, height = guiGetSize(target, false)
+	local width = math.ceil(textWidth(native.guiGetText(widget and widget.label or element)))
+	if widget then
+		-- Switch: the clickable area ends before the exclamation mark
+		width = width + 42
+		guiSetSize(widget.box, width + 2, height, false)
+		guiSetSize(widget.label, width - 40, height, false)
+		guiSetSize(element, width + 2, height, false)
+	end
+	guiSetPosition(icon, x + width + 6, y + math.floor((height - HELP_SIZE) / 2), false)
+end
+
+-- Exclamation mark behind a label or a switch. text: may be a function if it can change
+function Skin.addHelp(element, text)
+	local box = widgets[element] and widgets[element].box or element
+	local icon = area(0, 0, HELP_SIZE, HELP_SIZE, getElementParent(box))
+	local circle = image(0, 0, HELP_SIZE, HELP_SIZE, "img/knob16.png", icon, COLOR.off)
+	local mark = label(0, 0, HELP_SIZE, HELP_SIZE, "!", icon, fonts.bold, COLOR.text, "center")
+	local hit = area(0, 0, HELP_SIZE, HELP_SIZE, icon)
+	onHover(hit, showHelp(hit, text))
+	onHover(hit, function(hovered)
+		tint(circle, hovered and COLOR.accent or COLOR.off)
+		guiLabelSetColor(mark, getColorFromString("#" .. (hovered and COLOR.onAccent or COLOR.text)))
+	end)
+	helps[element] = icon
+	placeHelp(element)
+end
+
+local function wrap(text, width)
+	local lines = {}
+	for paragraph in string.gmatch(text .. "\n", "(.-)\n") do
+		local line = ""
+		for word in string.gmatch(paragraph, "%S+") do
+			local longer = line == "" and word or line .. " " .. word
+			if line ~= "" and dxGetTextWidth(longer, 1, helpFont) > width then
+				lines[#lines + 1] = line
+				line = word
+			else
+				line = longer
+			end
+		end
+		lines[#lines + 1] = line
+	end
+	return lines
+end
+
+local function drawHelp()
+	if not help then return end
+	if not isElement(help.element) or not isCursorShowing() then
+		help = nil
+		return
+	end
+	local x, y = absolutePosition(help.element)
+	local width, height = guiGetSize(help.element, false)
+	local cx, cy = getCursorPosition()
+	cx, cy = cx * screenX, cy * screenY
+	-- In case MTA does not report leaving it, for example because the window has changed
+	if cx < x - 2 or cy < y - 2 or cx > x + width + 2 or cy > y + height + 2 then
+		help = nil
+		return
+	end
+	local boxWidth, lineHeight, padding = round(300 * SCALE / 1.2), dxGetFontHeight(1, helpFont) + 1, 12
+	help.lines = help.lines or wrap(help.text, boxWidth - 2 * padding)
+	local boxHeight = #help.lines * lineHeight + 2 * padding
+	-- Next to the window, so all settings stay visible. If there is no space left or right, below the exclamation mark
+	local window = help.element
+	while not (widgets[window] and widgets[window].frame) do window = getElementParent(window) end
+	local windowX = guiGetPosition(window, false)
+	local left, top = windowX - boxWidth - 8, y + height / 2 - 20
+	if left < 5 then left = windowX + widgets[window].width + 8 end
+	if left + boxWidth > screenX - 5 then
+		left, top = clamp(x, 5, screenX - boxWidth - 5), y + height + 8
+		if top + boxHeight > screenY - 5 then top = y - boxHeight - 8 end
+	end
+	top = clamp(top, 5, math.max(5, screenY - boxHeight - 5))
+	local r, g, b = getColorFromString("#" .. COLOR.accent)
+	dxDrawRectangle(left - 1, top - 1, boxWidth + 2, boxHeight + 2, tocolor(r, g, b, 255), true)
+	r, g, b = getColorFromString("#" .. COLOR.window)
+	dxDrawRectangle(left, top, boxWidth, boxHeight, tocolor(r, g, b, 255), true)
+	r, g, b = getColorFromString("#" .. COLOR.text)
+	for index, line in ipairs(help.lines) do
+		local lineTop = top + padding + (index - 1) * lineHeight
+		dxDrawText(line, left + padding, lineTop, left + boxWidth, lineTop + lineHeight, tocolor(r, g, b, 255), 1, helpFont, "left", "top", false, false, true)
+	end
+end
+
 ---------------------------------------------------------------- Shared
 
 function guiSetText(element, text)
 	local widget = widgets[element]
-	if not widget or not widget.label then return native.guiSetText(element, text) end
+	if not widget or not widget.label then
+		native.guiSetText(element, text)
+		if helps[element] then placeHelp(element) end
+		return true
+	end
 	native.guiSetText(widget.label, text)
+	if helps[element] then placeHelp(element) end
 	if widget.border then
 		native.guiSetText(element, text)
 		drawEdit(element, widget)
@@ -620,6 +804,7 @@ addEventHandler("onClientRender", root, function()
 	for _, edit in ipairs(editList) do
 		drawEdit(edit, widgets[edit])
 	end
+	drawHelp()
 end)
 
 -- For tests: outer area of an element

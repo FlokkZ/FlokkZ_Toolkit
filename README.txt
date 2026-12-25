@@ -1,5 +1,5 @@
 ===============================================================================
- FlokkZ Toolkit 1.4.0
+ FlokkZ Toolkit 1.5.0
  Mapping tool for the MTA:SA map editor
  by FlokkZ
 ===============================================================================
@@ -9,7 +9,8 @@ sliders, save the map. The scripts are written into your map automatically,
 no Lua knowledge needed.
 
   JUMP       The car flies from a marker to a target you choose.
-             Height, speed and even curves can be adjusted.
+             Height, speed and even curves can be adjusted. As a stop marker
+             it simply stops the car instead.
   BACKWARDS  The marker shoots the car back to where it came from.
   TELEPORT   The marker moves the car to another place.
   SF         Slowbug fix. The marker brings the car back to a recorded
@@ -100,9 +101,9 @@ Your first SF point:
 -------------------------------------------------------------------------------
 
 In the editor:
-  J                  Place a marker for the open main tab (Jump, Backwards, ...)
+  J                  Place a marker for the open main tab (Jump, SF, ...)
                      Aiming at an existing marker opens it instead
-  Ctrl + J           Open the window with the list (also: /toolkit or /jumps)
+  Ctrl + J           Open or close the window (/toolkit or /jumps opens it)
   Left click         Set the target (Jump and Teleport)
   Right click        Cancel choosing the target
   Hold Shift         Use the camera position, for points in the air
@@ -121,20 +122,29 @@ While driving in a test:
 -------------------------------------------------------------------------------
 
 The main tabs at the top select the function. They also decide what J places.
-Drag the title bar to move the window.
+Drag the title bar to move the window. Its height adapts to the open tab.
+Ctrl + J opens it with the list, or with the first tab if there is no marker
+yet. If you select a marker first, it opens with the settings of that marker.
 
-Tab "Marker" (every function)
+Exclamation marks
+  Point at the exclamation mark behind a setting and a small box explains what
+  it does. The buttons explain themselves when you point at them.
+
+Look of the marker
   Size, type (Arrow, Checkpoint, Corona, Cylinder, Ring), visibility and color.
+  For Jump it is part of the tabs "Jump" and "Stop", all other functions have
+  the tab "Marker" for it.
   Invisible markers still work. The editor shows them with a white ring.
   Checkpoint and Cylinder trigger at ANY height, even on a track above them.
   Use a different type if tracks cross each other.
 
-Tab "Target" (Jump and Teleport)
+Target (Jump and Teleport)
   Type in coordinates or use - and +. You can also grab the target in the map
   with the mouse and move it.
 
 Tab "List" (every function)
-  All markers of this function in the map.
+  Only an overview of all markers of this function in the map. The marker you
+  clicked is highlighted.
   Lock       On = the marker is protected. It cannot be selected, moved or
              deleted by accident.
   Line       Shows or hides the flight path in the editor.
@@ -154,23 +164,37 @@ Buttons at the bottom
 -------------------------------------------------------------------------------
 
 Tab "Jump"
-  Height       Peak of the flight above the higher end of the jump, in meters.
-  Speed        Speed of the flight in km/h.
-  Automatic    On = the speed results from height and gravity. This is the
-               normal, natural looking jump.
-  Restore entry speed after landing
-               The car continues at the speed it had when it hit the marker.
-  Set the speed after landing
-               The car continues at the speed you choose here. Example: enter
-               at 150 km/h, continue at 200 km/h after the jump. Only one of
-               the two landing options can be on.
-  Boost without jump
-               Only one push towards the target, no flight path. The car is
-               free right after it. Only the direction of the target matters.
+  Flight
+    Height       Peak of the flight above the higher end of the jump, in m.
+    Speed        Speed of the flight in km/h.
+    Automatic    On = the speed results from height and gravity. This is the
+                 normal, natural looking jump.
+    Curve        Bends the flight path to the left (minus) or right (plus). The
+                 car turns along with the curve. "Straight" sets it back to 0.
+    Boost without jump
+                 Only one push towards the target, no flight path. The car is
+                 free right after it. Only the direction of the target matters.
+  Landing
+    Restore entry speed
+                 The car continues at the speed it had when it hit the marker.
+    Fixed speed  The car continues at the speed you choose here. Example: enter
+                 at 150 km/h, continue at 200 km/h after the jump. Only one of
+                 the two landing options can be on.
+  Target         Coordinates of the landing, see chapter 5.
+  Look of the start marker
+                 Size, type, visibility and color, see chapter 5.
 
-Tab "Curve"
-  Bends the flight path to the left (minus) or right (plus). The car turns
-  along with the curve.
+Tab "Stop"
+  A stop marker has no target. The car stops as soon as it touches the marker,
+  then it falls or drives on normally. This also ends a running jump.
+  To place one: choose this tab, close the window (Ctrl+J), aim and press J.
+  J keeps placing stop markers until you choose the tab "Jump" again.
+  Hold         Seconds the car is held in place first, in the air as well.
+               0 = only a short stop.
+  Look of the stop marker
+               Size, type, visibility and color, see chapter 5.
+
+Jumps and stop markers share the tab "List".
 
 The flight is calculated from the real position of the car, so everyone lands
 at the target. If a car hits something on the way, the jump ends and the car
@@ -196,14 +220,15 @@ Place the start with J, then set the target with a left click. The car faces
 the direction you were looking in when you set the target.
 
 Tab "Arrival"
-  Facing direction     Direction of the car at the target in degrees.
+  Facing               Direction of the car at the target in degrees.
                        0 = north, 90 = west.
   Face where the camera looks now
                        Takes over the direction of your camera.
-  Keep the direction from entering
+  Keep facing direction
                        The car keeps facing the way it entered the marker.
-  Speed at the target  In percent of the entry speed. 0 = the car stands still.
+  Speed                In percent of the entry speed. 0 = the car stands still.
   Delay                Seconds the car waits in the marker first. 0 = instant.
+  Target               Coordinates of the target, see chapter 5.
 
 If the target is far away, the car may wait there for up to one second until
 the track around it is loaded. Otherwise it would fall through.
@@ -226,8 +251,7 @@ Tab "Flight path"
                100 = instantly on the exact flight path
                50  = half of the deviation is corrected within half a second
                0   = no correction
-  Speed afterwards
-               Speed after the marker in km/h.
+  Speed        Speed after the marker in km/h.
   Keep own speed
                Only the direction is corrected, everyone keeps their own speed.
 
@@ -250,11 +274,11 @@ through very differently explodes, for example forwards instead of backwards.
 J also places a Blow marker in the editor, using the direction of your camera.
 
 Tab "Detection"
-  Degrees      How far the rotation may differ. 60 is a good start, 180 = the
+  Rotation     How many degrees it may differ. 60 is a good start, 180 = the
                rotation does not matter.
   Check driving direction, too
                The driving direction may not differ more than this either.
-  Check distance to the line, too
+  Check distance, too / Distance
                How many meters a car may be off your line. Does not count for
                tubes, there any lane is fine.
   Turn car around
@@ -370,7 +394,9 @@ Maps you have already saved keep working.
 -------------------------------------------------------------------------------
 
 The toolkit looks for a new version when it starts and once a day. If there is
-one, admins see a message in the chat. Install it as admin with:
+one, a notice opens together with the window of the toolkit. It shows what is
+new. "Later" hides it until you join again. Admins also see a message in the
+chat. Install the new version as admin with:
 
       /toolkitupdate
 

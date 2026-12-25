@@ -2,6 +2,7 @@
 
 local FIELDS = {
 	jump = {"jumpX", "jumpY", "jumpZ", "jumpHeight", "jumpSpeed", "jumpCurve", "jumpKeep", "jumpAfter", "jumpDone", "jumpLine"},
+	stop = {"jumpStop", "jumpHold", "jumpDone"},
 	back = {"backPower", "jumpDone"},
 	sf = {"flyAngle", "flyPitch", "flySpeed", "flyOwn", "flyPower", "flyTurn", "turnPower", "jumpDone", "jumpLine"},
 	blow = {"blowFX", "blowFY", "blowFZ", "blowUX", "blowUY", "blowUZ", "blowDX", "blowDY", "blowDZ", "blowTurn", "blowDir", "blowPos", "blowDist", "blowTilt",

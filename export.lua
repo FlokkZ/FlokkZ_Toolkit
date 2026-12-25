@@ -9,6 +9,8 @@ local JUMP_HEADER = [[
 -- start/target = start and target, size = size of the start marker, height = height in m (-1 = boost without jump),
 -- speed = km/h (0 = automatic), curve = curve in m (minus = left, plus = right),
 -- keepSpeed = restore the entry speed after landing, landSpeed = speed after landing in km/h (0 = off)
+-- stop = true: stop marker without a target, the car stands still once and then drives or falls on normally,
+-- hold = it is held for this many seconds first (0 = only a short stop)
 
 local Jumps = {}
 
@@ -189,7 +191,20 @@ local function describeMarker(element)
 		string.format("\tinterior = %s, dimension = %s,", number(exports.edf:edfGetElementInterior(element) or 0), reader(element)("me:dimension", 0))
 end
 
+local function describeStop(index, element)
+	local x, y, z = getElementPosition(element)
+	local look, place = describeMarker(element)
+	return table.concat({
+		string.format("Jumps.Stop%d = {", index),
+		string.format("\tstart = {%s, %s, %s},", number(x), number(y), number(z)),
+		string.format("\tstop = true, hold = %s,", reader(element)("jumpHold", 0)),
+		look, place,
+		"}\n",
+	}, "\n")
+end
+
 local function describeJump(index, element)
+	if tonumber(getElementData(element, "jumpStop")) == 1 then return describeStop(index, element) end
 	local tx = tonumber(getElementData(element, "jumpX"))
 	local ty = tonumber(getElementData(element, "jumpY"))
 	local tz = tonumber(getElementData(element, "jumpZ"))

@@ -15,11 +15,12 @@ local TARGET_STEP = 0.5                                  -- m per click on - or 
 local CLICK_DELAY = 300                                  -- ms after opening in which clicks do not count
 local CAMERA_MODE, CURSOR_MODE = 1, 2                    -- same as in editor_main
 
--- target, look, lists, tabs, listTabs, kindTabs: one entry per function (jump, back, tele, sf, blow)
-local gui = {target = {}, look = {}, lists = {}, tabs = {}, listTabs = {}, kindTabs = {}}
+-- target, look, lists, tabs, listTabs, kindTabs: one entry per function (jump, back, tele, sf, blow). stop uses those of jump, but has its own look
+local gui = {target = {}, look = {}, lists = {}, tabs = {}, listTabs = {}, kindTabs = {}, heights = {}, firstTabs = {}}
 local inputs = {}      -- everything that is grayed out for a locked jump
 local openedAt = 0
 local listed, listUpdated -- what the list currently shows
+local marked, revealed    -- highlighted marker, and the list that was already scrolled to it
 local revertTimer      -- runs while "Discard changes" waits for the second click
 local edits = {}       -- all text fields
 local updating = false -- changes made by the script are not user input
@@ -142,6 +143,19 @@ function Panel.getName(jump)
 	return KINDS[jump.kind].name
 end
 
+-- Highlight the row of the clicked marker. It is scrolled to only once, after that the list can be scrolled freely
+local function markRow(list, widget)
+	marked = Jumps.getMarked()
+	local found
+	for index, entry in ipairs(list) do
+		if entry.jump.marker == marked then found = index - 1 end
+	end
+	local target = found and widget.list
+	local reveal = found ~= nil and not (revealed and revealed.marker == marked and revealed.list == target)
+	Skin.markRow(widget.list, found, reveal)
+	revealed = found and {marker = marked, list = target} or nil
+end
+
 -- Only refill the list when something changed, otherwise it jumps while scrolling
 local function refreshList()
 	local list, parts = Jumps.list(), {Jumps.kind}
@@ -152,7 +166,7 @@ local function refreshList()
 	end
 	local state = table.concat(parts, "\n")
 	listUpdated = getTickCount()
-	if state == listed then return end
+	if state == listed then return markRow(list, widget) end
 	listed = state
 	guiGridListClear(widget.list)
 	for _, entry in ipairs(list) do
@@ -165,11 +179,12 @@ local function refreshList()
 		if jump == Jumps.edit then cell(widget.name, entry.name, 255, 165, 0) else cell(widget.name, entry.name, 255, 255, 255) end
 		if jump.jumpDone == 1 then cell(widget.lock, "On", 255, 90, 90) else cell(widget.lock, "Off", 150, 150, 150) end
 		if widget.line then
-			if jump.jumpLine == 1 then cell(widget.line, "On", 90, 220, 90) else cell(widget.line, "Off", 150, 150, 150) end
+			if jump.kind == "stop" then cell(widget.line, "-", 150, 150, 150) elseif jump.jumpLine == 1 then cell(widget.line, "On", 90, 220, 90) else cell(widget.line, "Off", 150, 150, 150) end
 		end
 		cell(widget.teleport, "Go", 90, 180, 255)
 		guiGridListSetItemData(widget.list, row, widget.name, jump.marker)
 	end
+	markRow(list, widget)
 end
 
 local function onListClick(widget)
@@ -182,6 +197,7 @@ local function onListClick(widget)
 	if column == widget.lock then
 		Jumps.setLocked(jump, jump.jumpDone ~= 1)
 	elseif widget.line and column == widget.line then
+		if jump.kind == "stop" then return end -- no target, no line
 		Jumps.setLine(jump, jump.jumpLine ~= 1)
 	elseif column == widget.teleport then
 		return Jumps.teleport(marker)
@@ -211,6 +227,17 @@ local function refreshBackwards(jump, skip)
 	refreshLook(jump, skip)
 	refreshLock(jump)
 	guiSetText(gui.info, string.format("Enter at 200 km/h,\nget shot back at %.0f km/h.", 200 * jump.backPower / 100))
+	updating = false
+end
+
+local function refreshStop(jump, skip)
+	updating = true
+	if skip ~= gui.hold then setText(gui.hold, (string.gsub(string.format("%.2f", jump.jumpHold), "%.?0+$", ""))) end
+	if skip ~= gui.holdBar then setBar(gui.holdBar, clamp(jump.jumpHold / SLIDER_DELAY, 0, 1) * 100) end
+	refreshLook(jump, skip)
+	refreshLock(jump)
+	guiSetText(gui.info, jump.jumpHold <= 0 and "The car stands still for a moment.\nThen it falls or drives on normally."
+		or string.format("The car is held for %s s, in the air as well.\nThen it falls or drives on normally.", (string.gsub(string.format("%.2f", jump.jumpHold), "%.?0+$", ""))))
 	updating = false
 end
 
@@ -301,6 +328,7 @@ function Panel.refresh(skip)
 	local jump = Jumps.edit
 	refreshList()
 	if not jump then return refreshLock(nil) end
+	if jump.kind == "stop" then return refreshStop(jump, skip) end
 	if jump.kind == "back" then return refreshBackwards(jump, skip) end
 	if jump.kind == "tele" then return refreshTeleport(jump, skip) end
 	if jump.kind == "sf" then return refreshSf(jump, skip) end
@@ -348,8 +376,8 @@ function Panel.refresh(skip)
 
 	-- Angle between the straight line and the direction at landing
 	local angle = math.deg(math.atan2(4 * math.abs(jump.jumpCurve), math.max(flight.distance, 1)))
-	guiSetText(gui.curveInfo, boost and "A boost always goes straight." or jump.jumpCurve == 0 and "The jump flies straight."
-		or string.format("Curve to the %s, landing turned %.0f° to the %s.", jump.jumpCurve > 0 and "right" or "left",
+	guiSetText(gui.curveInfo, boost and "Der Boost geht immer geradeaus." or jump.jumpCurve == 0 and "Straight. Move the slider for a curve."
+		or string.format("Curve to the %s, landing %.0f° to the %s.", jump.jumpCurve > 0 and "right" or "left",
 			angle, jump.jumpCurve > 0 and "left" or "right"))
 	updating = false
 end
@@ -458,18 +486,38 @@ local function registerEdit(edit)
 	end, false)
 end
 
--- Tab "Marker": size, type, visibility and color, the same for every function
-local function buildLookTab(kind)
-	local tab, look = guiCreateTab("Marker", gui.tabs[kind]), {}
+-- Row with name, exclamation mark (explanation), slider and text field
+local function createRow(tab, y, name, help)
+	local label = guiCreateLabel(10, y + 4, 105, 18, name, false, tab)
+	Skin.addHelp(label, help)
+	return guiCreateScrollBar(118, y + 3, 157, 20, true, false, tab), guiCreateEdit(285, y, 65, 25, "", false, tab)
+end
+
+local function createCheck(tab, x, y, name, selected, help)
+	local checkBox = guiCreateCheckBox(x, y, 340, 20, name, selected, false, tab)
+	Skin.addHelp(checkBox, help)
+	return checkBox
+end
+
+-- Heading of a section, with a line above it from the second one on
+local function createHeading(tab, y, name, help)
+	if y > 10 then paint(guiCreateStaticImage(10, y - 4, 340, 1, "white.png", false, tab), "3A4452") end
+	local label = guiCreateLabel(10, y, 300, 18, name, false, tab)
+	guiLabelSetColor(label, 255, 165, 0)
+	if help then Skin.addHelp(label, help) end
+end
+
+-- Size, type, visibility and color of the marker, the same for every function. Needs a height of 200
+local function buildLook(kind, tab, top)
+	local look = {}
 	gui.look[kind] = look
-	guiCreateLabel(10, 4, 200, 18, "Size", false, tab)
-	look.sizeBar = guiCreateScrollBar(10, 22, 265, 20, true, false, tab)
-	look.size = guiCreateEdit(285, 18, 65, 26, "", false, tab)
-	look.type = guiCreateLabel(10, 46, 340, 18, "Type", false, tab)
+	look.sizeBar, look.size = createRow(tab, top, "Size", "How big the marker is. The bigger it is, the earlier it triggers and the harder it is to miss.")
+	look.type = guiCreateLabel(10, top + 30, 320, 18, "Type", false, tab)
+	Skin.addHelp(look.type, "What the marker looks like.\n\nCheckpoint and Cylinder trigger at any height, so also on a track above them. If tracks cross each other, better use Corona, Ring or Arrow.")
 	look.typeButtons = {}
 	local x = 10
 	for _, info in ipairs(TYPE_BUTTONS) do
-		local button = guiCreateButton(x, 64, info[3], 23, info[2], false, tab)
+		local button = guiCreateButton(x, top + 50, info[3], 23, info[2], false, tab)
 		x = x + info[3] + 2
 		look.typeButtons[info[1]] = button
 		inputs[#inputs + 1] = button
@@ -479,10 +527,10 @@ local function buildLookTab(kind)
 			Panel.refresh()
 		end)
 	end
-	look.visible = guiCreateCheckBox(10, 90, kind == "blow" and 200 or 340, 20, "Visible", true, false, tab)
+	look.visible = createCheck(tab, 10, top + 79, "Visible", true, "Off: Players cannot see the marker, but it works just the same. In the editor a white ring shows you where it is.")
 	if kind == "blow" then
 		-- Only for Cylinder and Checkpoint, the other types have no direction
-		look.tilt = guiCreateCheckBox(220, 90, 130, 20, "Tilted tube", true, false, tab)
+		look.tilt = createCheck(tab, 180, top + 79, "Tilted tube", true, "Only for Cylinder and Checkpoint. On: The marker is a tube that lies across the track, also on wallrides. Off: It stands upright like a normal marker.")
 		inputs[#inputs + 1] = look.tilt
 		onClick(look.tilt, function()
 			if not isEditable() then return end
@@ -492,15 +540,16 @@ local function buildLookTab(kind)
 			Panel.refresh()
 		end)
 	end
-	guiCreateLabel(10, 116, 50, 18, "Color", false, tab)
-	look.colorPreview = guiCreateStaticImage(60, 114, 215, 20, "white.png", false, tab)
-	look.color = guiCreateEdit(285, 111, 65, 26, "", false, tab)
+	local label = guiCreateLabel(10, top + 108, 105, 18, "Color", false, tab)
+	Skin.addHelp(label, "Color of the marker. Click a color below or type a color code on the right, for example FF0000 for red.")
+	look.colorPreview = guiCreateStaticImage(118, top + 107, 157, 20, "white.png", false, tab)
+	look.color = guiCreateEdit(285, top + 104, 65, 25, "", false, tab)
 	guiEditSetMaxLength(look.color, 7)
 	local columns = 18
 	for row = 0, 4 do
 		for column = 0, columns - 1 do
 			local r, g, b = paletteColor(column, row, columns)
-			local swatch = guiCreateStaticImage(10 + column * 19, 140 + row * 18, 18, 17, "white.png", false, tab)
+			local swatch = guiCreateStaticImage(10 + column * 19, top + 135 + row * 13, 18, 12, "white.png", false, tab)
 			paint(swatch, hex(r, g, b))
 			inputs[#inputs + 1] = swatch
 			onClick(swatch, function() setColor(r, g, b) end)
@@ -530,77 +579,89 @@ local function buildLookTab(kind)
 	end)
 end
 
--- Tab "Target": coordinates to type in
-local function buildTargetTab(kind)
-	local tab, target = guiCreateTab("Target", gui.tabs[kind]), {}
-	gui.target[kind] = target
-	for i, axis in ipairs({{"jumpX", "X"}, {"jumpY", "Y"}, {"jumpZ", "Z (height)"}}) do
-		local field, y = axis[1], 10 + (i - 1) * 32
-		guiCreateLabel(10, y + 4, 70, 18, axis[2], false, tab)
-		local minus = guiCreateButton(85, y, 34, 26, "-", false, tab)
-		local edit = guiCreateEdit(124, y, 110, 26, "", false, tab)
-		local plus = guiCreateButton(239, y, 34, 26, "+", false, tab)
-		target[field] = edit
-		registerEdit(edit)
-		inputs[#inputs + 1] = minus
-		inputs[#inputs + 1] = plus
-		addEventHandler("onClientGUIChanged", edit, function()
-			if isInput(edit) then setTarget(field, typed(edit), edit) end
-		end, false)
-		onClick(minus, function()
-			if Jumps.edit then setTarget(field, Jumps.edit[field] - TARGET_STEP) end
-		end)
-		onClick(plus, function()
-			if Jumps.edit then setTarget(field, Jumps.edit[field] + TARGET_STEP) end
-		end)
-	end
-	local hint = guiCreateLabel(10, 110, 340, 80, "Or use the mouse: click the point at the target, hold and move it.\n\"New target\" sets it from scratch, even if you are far away.", false, tab)
-	guiLabelSetHorizontalAlign(hint, "left", true)
+-- Create a subtab, height = how much space it needs. The window grows or shrinks to match
+local function createTab(name, kind, height)
+	local tab = guiCreateTab(name, gui.tabs[kind])
+	gui.heights[tab] = height
+	gui.firstTabs[kind] = gui.firstTabs[kind] or tab
+	return tab
 end
 
--- Tab "List": all markers of this function. Backwards has no line to a target
-local function buildListTab(kind)
-	local tab, widget = guiCreateTab("List", gui.tabs[kind]), {}
+-- Tab "Marker" of the functions that have only one kind of marker. For Jump the look is part of "Jump" and "Stop"
+local function buildLookTab(kind)
+	buildLook(kind, createTab("Marker", kind, 212), 8)
+end
+
+-- Coordinate to type in, with - and + next to it
+local function connectTarget(kind, field, minus, edit, plus)
+	gui.target[kind][field] = edit
+	registerEdit(edit)
+	inputs[#inputs + 1] = minus
+	inputs[#inputs + 1] = plus
+	addEventHandler("onClientGUIChanged", edit, function()
+		if isInput(edit) then setTarget(field, typed(edit), edit) end
+	end, false)
+	onClick(minus, function()
+		if Jumps.edit then setTarget(field, Jumps.edit[field] - TARGET_STEP) end
+	end)
+	onClick(plus, function()
+		if Jumps.edit then setTarget(field, Jumps.edit[field] + TARGET_STEP) end
+	end)
+end
+
+-- Three fields next to each other: X, Y, Z
+local function buildTarget(kind, tab, y)
+	gui.target[kind] = {}
+	for i, axis in ipairs({{"jumpX", "X"}, {"jumpY", "Y"}, {"jumpZ", "Z"}}) do
+		local x = 10 + (i - 1) * 115
+		guiCreateLabel(x, y + 3, 11, 18, axis[2], false, tab)
+		local minus = guiCreateButton(x + 11, y, 15, 24, "-", false, tab)
+		local edit = guiCreateEdit(x + 27, y, 67, 24, "", false, tab)
+		connectTarget(kind, axis[1], minus, edit, guiCreateButton(x + 95, y, 15, 24, "+", false, tab))
+	end
+end
+
+-- Tab "List": not a function, only the overview. Backwards has no line to a target
+local function buildListTab(kind, title)
+	local tab, widget = createTab("List", kind, 292), {}
+	Skin.setApart(tab)
 	gui.listTabs[kind], gui.lists[kind] = tab, widget
-	widget.list = guiCreateGridList(5, 5, 358, 206, false, tab)
+	createHeading(tab, 5, title, "There is nothing to set here, this is only the overview of all markers of this kind in your map. The clicked marker is highlighted.\n\n"
+		.. "Lock: On = the marker is protected. It cannot be moved, changed or deleted by accident.\n"
+		.. (kind ~= "back" and "Line: shows or hides the lines of the marker in the editor.\n" or "")
+		.. "Teleport: \"Go\" moves your camera to the marker and opens it.")
+	widget.list = guiCreateGridList(5, 28, 358, 238, false, tab)
 	guiGridListSetSelectionMode(widget.list, 2) -- single cells
 	guiGridListSetSortingEnabled(widget.list, false)
 	widget.name = guiGridListAddColumn(widget.list, "Start point", kind == "back" and 0.52 or 0.42)
 	widget.lock = guiGridListAddColumn(widget.list, "Lock", 0.15)
 	if kind ~= "back" then widget.line = guiGridListAddColumn(widget.list, "Line", 0.15) end
 	widget.teleport = guiGridListAddColumn(widget.list, "Teleport", 0.18)
-	guiCreateLabel(8, 214, 310, 18, "Click On/Off or Go.", false, tab)
+	guiCreateLabel(8, 270, 310, 18, "Click On/Off or Go.", false, tab)
 	onClick(widget.list, function() onListClick(widget) end)
+end
+
+-- Jump or Stop? The subtab decides. The list belongs to both, there it stays the way it was
+local function getJumpKind()
+	local tab = guiGetSelectedTab(gui.tabs.jump)
+	if tab == gui.stopTab or tab == gui.listTabs.jump and Jumps.kind == "stop" then return "stop" end
+	return "jump"
+end
+
+-- Show the matching tab when a marker of the other kind is opened
+local function selectJumpTab()
+	local tab = guiGetSelectedTab(gui.tabs.jump)
+	if Jumps.kind == "stop" and tab == gui.jumpTab then
+		guiSetSelectedTab(gui.tabs.jump, gui.stopTab)
+	elseif Jumps.kind == "jump" and tab == gui.stopTab then
+		guiSetSelectedTab(gui.tabs.jump, gui.jumpTab)
+	end
 end
 
 local function buildKindTab(kind)
 	gui.kindTabs[kind] = guiCreateTab(KINDS[kind].name, gui.top)
-	gui.tabs[kind] = guiCreateTabPanel(2, 4, 374, 268, false, gui.kindTabs[kind])
-	addEventHandler("onClientGUITabSwitched", gui.kindTabs[kind], function() Jumps.setKind(kind) end, false)
-	return gui.tabs[kind]
-end
-
-local function buildBackwards()
-	local tab = guiCreateTab("Push", buildKindTab("back"))
-	guiCreateLabel(10, 8, 340, 18, "Strength in % (100 = back at the same speed)", false, tab)
-	gui.powerBar = guiCreateScrollBar(10, 28, 265, 20, true, false, tab)
-	gui.power = guiCreateEdit(285, 24, 65, 26, "", false, tab)
-	local same = guiCreateButton(10, 58, 190, 28, "Same speed (100 %)", false, tab)
-	local hint = guiCreateLabel(10, 98, 340, 90, "Shoots the car back to where it came from. The car does not turn around.\n\nBelow 100 % it is slower afterwards, above 100 % it is faster.", false, tab)
-	guiLabelSetHorizontalAlign(hint, "left", true)
-	registerEdit(gui.power)
-	inputs[#inputs + 1] = gui.powerBar
-	inputs[#inputs + 1] = same
-	addEventHandler("onClientGUIScroll", gui.powerBar, function()
-		if isInput(gui.powerBar) then setPower(sliderToPower(guiScrollBarGetScrollPosition(gui.powerBar)), gui.powerBar) end
-	end, false)
-	addEventHandler("onClientGUIChanged", gui.power, function()
-		local value = typed(gui.power)
-		if isInput(gui.power) and value and value >= MIN_POWER then setPower(value, gui.power) end
-	end, false)
-	onClick(same, function() setPower(100) end)
-	buildLookTab("back")
-	buildListTab("back")
+	gui.tabs[kind] = guiCreateTabPanel(2, 4, 374, 300, false, gui.kindTabs[kind])
+	addEventHandler("onClientGUITabSwitched", gui.kindTabs[kind], function() Jumps.setKind(kind == "jump" and getJumpKind() or kind) end, false)
 end
 
 -- Slider and text field for one field. Typed values out of range: too large is capped, too small is ignored
@@ -617,25 +678,90 @@ local function connect(field, bar, edit, fromSlider, minimum, maximum)
 end
 
 local function sliderToAngle(position) return math.floor(position / 100 * 72 + 0.5) * 5 end
+local function sliderToDelay(position) return math.floor(position / 100 * SLIDER_DELAY * 4 + 0.5) / 4 end
+
+-- Everything that belongs to a jump on one page
+local function buildJump()
+	local tab = createTab("Jump", "jump", 560)
+	gui.jumpTab = tab
+	createHeading(tab, 4, "Flight", "The car flies from the marker to a target you choose. J places the start, a left click after that sets the target. Here you decide how it flies there.")
+	gui.heightBar, gui.height = createRow(tab, 24, "Height (m)", "How high the car flies: the peak of the flight is this many meters above the higher one of the two points (start or target).")
+	gui.speedBar, gui.speed = createRow(tab, 51, "Speed (km/h)", "How fast the car flies. The faster it is, the shorter the flight. As soon as you change something here, \"Automatic\" is off.")
+	gui.automatic = createCheck(tab, 10, 79, "Automatic (normal fall)", true, function()
+		if Jumps.edit and Jumps.edit.kind == "jump" and Jumps.edit.jumpHeight < 0 then
+			return "On: With the boost everyone keeps the speed they enter the marker with. Off: Everyone gets the speed you set above."
+		end
+		return "On: The speed results from height and gravity, the flight looks like a normal jump. Off: You set the speed yourself above."
+	end)
+	gui.curveBar, gui.curve = createRow(tab, 102, "Curve (m)", "Makes the car fly in a curve instead of straight. Slider to the left = curve to the left, to the right = curve to the right. The number is how many meters the curve goes to the side. The car turns along with it.")
+	gui.curveInfo = guiCreateLabel(10, 129, 262, 20, "", false, tab)
+	guiLabelSetColor(gui.curveInfo, 155, 166, 180)
+	gui.straight = guiCreateButton(285, 129, 65, 21, "Straight", false, tab)
+	Skin.setHelp(gui.straight, "Sets the curve to 0, the car flies straight again.")
+	gui.boost = createCheck(tab, 10, 152, "Boost without jump", false, "On: The car does not fly to the target. It only gets one push in that direction and is free right after it. Height, curve and landing do not count then.")
+
+	createHeading(tab, 182, "Landing", "How fast the car continues after the landing. If both are off, it keeps the speed of the flight.")
+	gui.keep = createCheck(tab, 10, 202, "Restore entry speed", false, "On: After the landing the car continues as fast as it entered the marker.")
+	gui.after = createCheck(tab, 10, 224, "Fixed speed (km/h)", false, "On: After the landing everyone continues at exactly the speed you set below. Does not work together with \"Restore entry speed\".")
+	gui.landBar = guiCreateScrollBar(10, 249, 265, 20, true, false, tab)
+	gui.land = guiCreateEdit(285, 246, 65, 25, "", false, tab)
+
+	createHeading(tab, 281, "Target", "Where the car lands, as coordinates. Z is the height, - and + move it by half a meter.\n\nIt is easier in the map: click the point at the target, hold and drag it. \"New target\" below sets it from scratch.")
+	buildTarget("jump", tab, 301)
+
+	createHeading(tab, 336, "Look of the start marker")
+	buildLook("jump", tab, 354)
+end
+
+local function buildStop()
+	local tab = createTab("Stop", "jump", 330)
+	gui.stopTab, gui.firstTabs.stop = tab, tab
+	createHeading(tab, 4, "Stopping", "The car stops as soon as it touches the marker. Then it falls or drives on normally. This also ends a running jump. There is no target here.")
+	gui.holdBar, gui.hold = createRow(tab, 24, "Hold (s)", "For this many seconds the car is held in place and cannot be moved, in the air as well. With 0 it only stops for a moment.")
+	connect("jumpHold", gui.holdBar, gui.hold, sliderToDelay, 0, MAX_DELAY)
+	createHeading(tab, 62, "Look of the stop marker")
+	buildLook("stop", tab, 82)
+	local hint = guiCreateLabel(10, 288, 340, 38, "While this tab is selected, J places a stop marker. For jumps, click \"Jump\" next to it again.", false, tab)
+	guiLabelSetColor(hint, 155, 166, 180)
+	guiLabelSetHorizontalAlign(hint, "left", true)
+end
+
+local function buildBackwards()
+	buildKindTab("back")
+	local tab = createTab("Push", "back", 172)
+	gui.powerBar, gui.power = createRow(tab, 10, "Strength (%)", "How fast the car flies back, compared to the speed it entered with. 100 = same speed, 50 = half as fast, 200 = twice as fast.")
+	local same = guiCreateButton(10, 44, 190, 26, "Same speed (100 %)", false, tab)
+	Skin.setHelp(same, "Sets the strength to 100 %.")
+	local hint = guiCreateLabel(10, 84, 340, 80, "Shoots the car back to where it came from. The car does not turn around.", false, tab)
+	guiLabelSetHorizontalAlign(hint, "left", true)
+	registerEdit(gui.power)
+	inputs[#inputs + 1] = gui.powerBar
+	inputs[#inputs + 1] = same
+	addEventHandler("onClientGUIScroll", gui.powerBar, function()
+		if isInput(gui.powerBar) then setPower(sliderToPower(guiScrollBarGetScrollPosition(gui.powerBar)), gui.powerBar) end
+	end, false)
+	addEventHandler("onClientGUIChanged", gui.power, function()
+		local value = typed(gui.power)
+		if isInput(gui.power) and value and value >= MIN_POWER then setPower(value, gui.power) end
+	end, false)
+	onClick(same, function() setPower(100) end)
+	buildLookTab("back")
+	buildListTab("back", "All Backwards markers in this map")
+end
 
 local function buildSf()
-	local tab = guiCreateTab("Flight path", buildKindTab("sf"))
-	guiCreateLabel(10, 6, 340, 18, "Correction (left = soft, right = direct)", false, tab)
-	gui.flyPowerBar = guiCreateScrollBar(10, 26, 265, 20, true, false, tab)
-	gui.flyPower = guiCreateEdit(285, 22, 65, 26, "", false, tab)
-	guiCreateLabel(10, 62, 340, 18, "Speed afterwards (km/h)", false, tab)
-	gui.flySpeedBar = guiCreateScrollBar(10, 82, 265, 20, true, false, tab)
-	gui.flySpeed = guiCreateEdit(285, 78, 65, 26, "", false, tab)
-	gui.flyOwn = guiCreateCheckBox(10, 108, 340, 20, "Keep own speed", false, false, tab)
-	local hint = guiCreateLabel(10, 140, 340, 90, "While driving, Num 1 records your flight path and Num 3 deletes the last point.\n\nNew points get the settings you changed here last.", false, tab)
+	buildKindTab("sf")
+	local tab = createTab("Flight path", "sf", 200)
+	gui.flyPowerBar, gui.flyPower = createRow(tab, 10, "Correction (%)", "How strongly a car is brought back to the recorded flight path when it arrives too far left, right, high or low. 0 = not at all, 50 = smoothly, 100 = instantly on the exact path.")
+	gui.flySpeedBar, gui.flySpeed = createRow(tab, 42, "Speed (km/h)", "How fast every car is after the marker. At first it is the speed you had when you placed it.")
+	gui.flyOwn = createCheck(tab, 10, 72, "Keep own speed", false, "On: Only the direction is corrected, everyone keeps their own speed. Off: Everyone gets the speed from above.")
+	local hint = guiCreateLabel(10, 104, 340, 90, "While driving, Num 1 records your flight path and Num 3 deletes the last point.\n\nNew points get the settings you changed here last.", false, tab)
 	guiLabelSetHorizontalAlign(hint, "left", true)
 
-	local turnTab = guiCreateTab("Rotation", gui.tabs.sf)
-	gui.flyTurn = guiCreateCheckBox(10, 8, 340, 20, "Correct rotation (turn velocity)", false, false, turnTab)
-	guiCreateLabel(10, 38, 340, 18, "Strength (left = soft, far right = direct)", false, turnTab)
-	gui.turnPowerBar = guiCreateScrollBar(10, 58, 265, 20, true, false, turnTab)
-	gui.turnPower = guiCreateEdit(285, 54, 65, 26, "", false, turnTab)
-	gui.turnInfo = guiCreateLabel(10, 88, 340, 34, "", false, turnTab)
+	local turnTab = createTab("Rotation", "sf", 110)
+	gui.flyTurn = createCheck(turnTab, 10, 10, "Correct rotation (turn velocity)", false, "On: After the marker the car rotates the way yours did when you placed it. Off: It just keeps rotating as before.")
+	gui.turnPowerBar, gui.turnPower = createRow(turnTab, 38, "Strength (%)", "On the left the car rotates as fast as when it was placed, further right it is faster. Far right (from 98) it instantly has exactly the rotation your car had.")
+	gui.turnInfo = guiCreateLabel(10, 70, 340, 34, "", false, turnTab)
 	guiLabelSetHorizontalAlign(gui.turnInfo, "left", true)
 	guiLabelSetColor(gui.turnInfo, 255, 165, 0)
 
@@ -648,20 +774,19 @@ local function buildSf()
 		onClick(gui[field], function() setValue(field, guiCheckBoxGetSelected(gui[field]) and 1 or 0) end)
 	end
 	buildLookTab("sf")
-	buildListTab("sf")
+	buildListTab("sf", "All SF points in this map")
 end
 
 local function buildBlow()
-	local tab = guiCreateTab("Detection", buildKindTab("blow"))
-	guiCreateLabel(10, 6, 340, 18, "How many degrees the rotation may differ", false, tab)
-	gui.blowTurnBar = guiCreateScrollBar(10, 26, 265, 20, true, false, tab)
-	gui.blowTurn = guiCreateEdit(285, 22, 65, 26, "", false, tab)
-	gui.blowDir = guiCreateCheckBox(10, 54, 340, 20, "Check driving direction, too (same limit)", true, false, tab)
-	gui.blowPos = guiCreateCheckBox(10, 82, 340, 20, "Check distance to the line, too (m)", true, false, tab)
-	gui.blowDistBar = guiCreateScrollBar(10, 108, 265, 20, true, false, tab)
-	gui.blowDist = guiCreateEdit(285, 104, 65, 26, "", false, tab)
-	gui.blowFlip = guiCreateButton(10, 138, 265, 26, "Turn car around (forwards / backwards)", false, tab)
-	local hint = guiCreateLabel(10, 172, 340, 60, "While driving, Num 2 remembers your car, Num 3 deletes the last marker. New markers use the settings from here.", false, tab)
+	buildKindTab("blow")
+	local tab = createTab("Detection", "blow", 226)
+	gui.blowTurnBar, gui.blowTurn = createRow(tab, 10, "Rotation (°)", "How many degrees a car may be rotated differently from yours when you placed the marker, before it explodes. 60 is a good start, with 180 the rotation does not matter.")
+	gui.blowDir = createCheck(tab, 10, 42, "Check driving direction, too", true, "On: The car also explodes if it drives in a different direction than you did when you placed the marker. The limit is the same as for the rotation.")
+	gui.blowPos = createCheck(tab, 10, 68, "Check distance, too", true, "On: The car also explodes if it drives too far off your line. This does not count for a tube across the track, there any lane is fine.")
+	gui.blowDistBar, gui.blowDist = createRow(tab, 92, "Distance (m)", "How many meters a car may be off your line. Only counts if \"Check distance, too\" is on.")
+	gui.blowFlip = guiCreateButton(10, 126, 265, 26, "Turn car around (forwards / backwards)", false, tab)
+	Skin.setHelp(gui.blowFlip, "Turns the remembered car around: whoever had to go through forwards now has to go backwards, and the other way round.")
+	local hint = guiCreateLabel(10, 162, 340, 60, "While driving, Num 2 remembers your car, Num 3 deletes the last marker. New markers use the settings from here.", false, tab)
 	guiLabelSetHorizontalAlign(hint, "left", true)
 
 	connect("blowTurn", gui.blowTurnBar, gui.blowTurn, function(position)
@@ -681,95 +806,95 @@ local function buildBlow()
 		Panel.refresh()
 	end)
 	buildLookTab("blow")
-
-	buildListTab("blow")
+	buildListTab("blow", "All Blow markers in this map")
 end
 
 local function buildTeleport()
-	local tab = guiCreateTab("Arrival", buildKindTab("tele"))
-	guiCreateLabel(10, 6, 340, 18, "Facing direction at the target (degrees)", false, tab)
-	gui.angleBar = guiCreateScrollBar(10, 26, 265, 20, true, false, tab)
-	gui.angle = guiCreateEdit(285, 22, 65, 26, "", false, tab)
-	gui.cameraAngle = guiCreateButton(10, 52, 265, 24, "Face where the camera looks now", false, tab)
-	gui.teleKeep = guiCreateCheckBox(10, 80, 340, 20, "Keep the direction from entering", false, false, tab)
-	guiCreateLabel(10, 110, 340, 18, "Speed at the target in % (100 = same speed)", false, tab)
-	gui.telePowerBar = guiCreateScrollBar(10, 130, 265, 20, true, false, tab)
-	gui.telePower = guiCreateEdit(285, 126, 65, 26, "", false, tab)
-	guiCreateLabel(10, 162, 340, 18, "Delay in seconds (0 = instant)", false, tab)
-	gui.delayBar = guiCreateScrollBar(10, 182, 265, 20, true, false, tab)
-	gui.delay = guiCreateEdit(285, 178, 65, 26, "", false, tab)
+	buildKindTab("tele")
+	local tab = createTab("Arrival", "tele", 224)
+	createHeading(tab, 4, "Arrival")
+	gui.angleBar, gui.angle = createRow(tab, 24, "Facing (°)", "Where the car faces at the target. 0 = north, 90 = west, 180 = south, 270 = east.")
+	gui.cameraAngle = guiCreateButton(10, 54, 265, 24, "Face where the camera looks now", false, tab)
+	Skin.setHelp(gui.cameraAngle, "Takes over the direction you are looking in right now in the editor.")
+	gui.teleKeep = createCheck(tab, 10, 83, "Keep facing direction", false, "On: At the target the car faces the same way as when it entered. The angle from above does not count then.")
+	gui.telePowerBar, gui.telePower = createRow(tab, 108, "Speed (%)", "How fast the car is at the target, compared to the speed it entered with. 100 = same speed, 0 = it stands still.")
+	gui.delayBar, gui.delay = createRow(tab, 136, "Delay (s)", "How many seconds the car waits in the marker before it is teleported. 0 = instantly.")
+	createHeading(tab, 174, "Target", "Where the car arrives, as coordinates. Z is the height, - and + move it by half a meter.\n\nIt is easier in the map: click the point at the target, hold and drag it. \"New target\" below sets it from scratch.")
+	buildTarget("tele", tab, 194)
 	inputs[#inputs + 1] = gui.cameraAngle
 	inputs[#inputs + 1] = gui.teleKeep
 	connect("teleAngle", gui.angleBar, gui.angle, sliderToAngle, 0, 360)
 	connect("telePower", gui.telePowerBar, gui.telePower, function(position)
 		return position < 1 and 0 or sliderToPower(position)
 	end, 0, MAX_POWER)
-	connect("teleDelay", gui.delayBar, gui.delay, function(position) return math.floor(position / 100 * SLIDER_DELAY * 4 + 0.5) / 4 end, 0, MAX_DELAY)
+	connect("teleDelay", gui.delayBar, gui.delay, sliderToDelay, 0, MAX_DELAY)
 	onClick(gui.cameraAngle, function()
 		if isEditable() and Jumps.edit.teleKeep ~= 1 then setValue("teleAngle", Jumps.getCameraAngle()) end
 	end)
 	onClick(gui.teleKeep, function() setValue("teleKeep", guiCheckBoxGetSelected(gui.teleKeep) and 1 or 0) end)
 
-	buildTargetTab("tele")
 	buildLookTab("tele")
-	buildListTab("tele")
+	buildListTab("tele", "All Teleport markers in this map")
+end
+
+-- Fit the height of the window to the open subtab. The width always stays the same
+local function fitHeight()
+	for kind, tab in pairs(gui.kindTabs) do
+		if tab == guiGetSelectedTab(gui.top) then
+			local height = gui.heights[guiGetSelectedTab(gui.tabs[kind])]
+			Skin.setHeight(gui.tabs[kind], height, 1) -- 1, 2: how many rows of tabs are added
+			Skin.setHeight(gui.top, height + 6, 2)
+			local y = 25 + height + 6
+			Skin.setY(gui.info, y + 6, 2)
+			for _, button in ipairs({gui.retarget, gui.close, gui.unlock, gui.revert}) do Skin.setY(button, y + 44, 2) end
+			Skin.setY(gui.hint, y + 82, 2)
+			return Skin.setHeight(gui.window, y + 134, 2)
+		end
+	end
 end
 
 local function build()
 	local screenX, screenY = guiGetScreenSize()
-	local width, height = 400, 480
+	local width, height = 400, 783 -- as high as with the biggest tab ("Jump")
 	local window = guiCreateWindow(screenX - width - 20, (screenY - height) / 2, width, height, "FlokkZ Toolkit", false)
 	guiWindowSetSizable(window, false)
 	gui.window = window
 
-	gui.top = guiCreateTabPanel(10, 25, 380, 300, false, window)
-	local tabs = buildKindTab("jump")
-	local jumpTab = guiCreateTab("Jump", tabs)
-	guiCreateLabel(10, 8, 200, 18, "Height (m)", false, jumpTab)
-	gui.heightBar = guiCreateScrollBar(10, 28, 265, 20, true, false, jumpTab)
-	gui.height = guiCreateEdit(285, 24, 65, 26, "", false, jumpTab)
-	guiCreateLabel(10, 58, 200, 18, "Speed (km/h)", false, jumpTab)
-	gui.speedBar = guiCreateScrollBar(10, 78, 265, 20, true, false, jumpTab)
-	gui.speed = guiCreateEdit(285, 74, 65, 26, "", false, jumpTab)
-	gui.automatic = guiCreateCheckBox(10, 106, 340, 20, "Automatic (normal fall)", true, false, jumpTab)
-	gui.keep = guiCreateCheckBox(10, 130, 340, 20, "Restore entry speed after landing", false, false, jumpTab)
-	gui.after = guiCreateCheckBox(10, 154, 340, 20, "Set the speed after landing (km/h)", false, false, jumpTab)
-	gui.landBar = guiCreateScrollBar(10, 180, 265, 20, true, false, jumpTab)
-	gui.land = guiCreateEdit(285, 176, 65, 26, "", false, jumpTab)
-	gui.boost = guiCreateCheckBox(10, 206, 340, 20, "Boost without jump (one push to the target)", false, false, jumpTab)
-
-	local curveTab = guiCreateTab("Curve", tabs)
-	guiCreateLabel(10, 8, 340, 18, "Curve in m (minus = left, plus = right)", false, curveTab)
-	gui.curveBar = guiCreateScrollBar(10, 28, 265, 20, true, false, curveTab)
-	gui.curve = guiCreateEdit(285, 24, 65, 26, "", false, curveTab)
-	guiCreateLabel(10, 50, 60, 18, "left", false, curveTab)
-	guiLabelSetHorizontalAlign(guiCreateLabel(215, 50, 60, 18, "right", false, curveTab), "right")
-	gui.curveInfo = guiCreateLabel(10, 78, 340, 34, "", false, curveTab)
-	guiLabelSetHorizontalAlign(gui.curveInfo, "left", true)
-	guiLabelSetColor(gui.curveInfo, 255, 165, 0)
-	gui.straight = guiCreateButton(10, 118, 145, 28, "Straight", false, curveTab)
-
-	buildTargetTab("jump")
-	buildLookTab("jump")
-	buildListTab("jump")
+	gui.top = guiCreateTabPanel(10, 25, 380, 332, false, window)
+	buildKindTab("jump")
+	buildJump()
+	buildStop()
+	buildListTab("jump", "All jump and stop markers in this map")
+	for _, name in ipairs({"lists", "tabs", "listTabs", "kindTabs"}) do
+		gui[name].stop = gui[name].jump
+	end
+	for _, tab in ipairs({gui.jumpTab, gui.stopTab}) do
+		addEventHandler("onClientGUITabSwitched", tab, function() Jumps.setKind(getJumpKind()) end, false)
+	end
 	buildBackwards()
 	buildTeleport()
 	buildSf()
 	buildBlow()
 
-	gui.info = guiCreateLabel(15, 332, 370, 34, "", false, window)
+	gui.info = guiCreateLabel(15, 396, 370, 34, "", false, window)
 	guiLabelSetColor(gui.info, 255, 165, 0)
 
 	-- "Edit" (locked) and "Discard changes" (open) are never visible at the same time
-	local retarget = guiCreateButton(222, 372, 88, 30, "New target", false, window)
+	local retarget = guiCreateButton(222, 436, 88, 30, "New target", false, window)
+	Skin.setHelp(retarget, "After this, set a completely new target in the map with a left click. Right click cancels.")
 	gui.retarget = retarget
-	gui.close = guiCreateButton(315, 372, 70, 30, "Done", false, window)
+	gui.close = guiCreateButton(315, 436, 70, 30, "Done", false, window)
+	Skin.setHelp(gui.close, "Closes the window. Changes always apply immediately, there is nothing to confirm. They get into the map when you save it.")
 	Skin.setPrimary(gui.close)
-	gui.unlock = guiCreateButton(15, 372, 202, 30, "Edit", false, window)
-	gui.revert = guiCreateButton(15, 372, 202, 30, "Discard changes", false, window)
-	local hint = guiCreateLabel(15, 412, 370, 60, "J places a marker for the tab that is open at the top. F: cursor on/off. Move: click the marker or target in the map. Ctrl+J opens the list, Lock protects a marker.", false, window)
-	guiLabelSetColor(hint, 155, 166, 180)
-	guiLabelSetHorizontalAlign(hint, "left", true)
+	gui.unlock = guiCreateButton(15, 436, 202, 30, "Edit", false, window)
+	Skin.setHelp(gui.unlock, "This marker is locked. One click unlocks it, then you can change it.")
+	gui.revert = guiCreateButton(15, 436, 202, 30, "Discard changes", false, window)
+	Skin.setHelp(gui.revert, "Puts the marker back to the state before the last unlock and locks it again.")
+	gui.hint = guiCreateLabel(15, 476, 370, 48, "J places a marker for the open tab. F: cursor on/off. Ctrl+J: open/close the window. Move: click the marker or target in the map. Point at an exclamation mark for an explanation.", false, window)
+	guiLabelSetColor(gui.hint, 155, 166, 180)
+	guiLabelSetHorizontalAlign(gui.hint, "left", true)
+	addEventHandler("onClientGUITabSwitched", window, fitHeight)
+	fitHeight()
 
 	for _, edit in ipairs({gui.height, gui.speed, gui.land, gui.curve}) do
 		registerEdit(edit)
@@ -864,6 +989,8 @@ end
 
 function Panel.show(show)
 	if show then
+		if not guiGetVisible(gui.window) then revealed = nil end
+		selectJumpTab()
 		if guiGetSelectedTab(gui.top) ~= gui.kindTabs[Jumps.kind] then guiSetSelectedTab(gui.top, gui.kindTabs[Jumps.kind]) end
 		Panel.refresh()
 	end
@@ -881,8 +1008,11 @@ function Panel.show(show)
 			setCursorPosition(screenX / 2, screenY / 2)
 		end
 		guiBringToFront(gui.window)
+		UpdateNotice.show()
 	else
 		focusedEdit = nil
+		Skin.hideHelp()
+		UpdateNotice.hide()
 		guiSetInputMode(previousInputMode or "allow_binds")
 		if switchedToCursor then
 			switchedToCursor = false
@@ -895,6 +1025,12 @@ function Panel.isOpen()
 	return gui.window ~= nil and guiGetVisible(gui.window)
 end
 
+-- First subtab of the function, "Stop" for a stop marker
+function Panel.showSettings()
+	Panel.show(true)
+	guiSetSelectedTab(gui.tabs[Jumps.kind], gui.firstTabs[Jumps.kind])
+end
+
 function Panel.showList()
 	Panel.show(true)
 	guiSetSelectedTab(gui.tabs[Jumps.kind], gui.listTabs[Jumps.kind])
@@ -902,7 +1038,7 @@ end
 
 -- Pick up new, deleted or renamed markers
 function Panel.updateList()
-	if Panel.isOpen() and getTickCount() - (listUpdated or 0) > 500 then refreshList() end
+	if Panel.isOpen() and (getTickCount() - (listUpdated or 0) > 500 or Jumps.getMarked() ~= marked) then refreshList() end
 end
 
 -- The keys of the editor are off while typing in a field, so the window switches the mode itself

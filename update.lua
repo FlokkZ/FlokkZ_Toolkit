@@ -10,6 +10,8 @@ local FILE_URL = "https://raw.githubusercontent.com/" .. REPOSITORY .. "/"
 local FETCH_OPTIONS = {queueName = "FlokkZ_Toolkit", connectionAttempts = 3, connectTimeout = 10000}
 
 local available                          -- tag of a newer release, for example "v1.4.0"
+local notes = ""                         -- what is new in it, the text of the release on GitHub
+local ready = {}                         -- players whose toolkit has loaded
 local busy = false
 
 local function tell(player, text)
@@ -134,6 +136,23 @@ local function update(player)
 	end)
 end
 
+-- The text of a release is written in Markdown, the notice only shows plain text
+local function toPlainText(text)
+	if type(text) ~= "string" or not utf8.len(text) then return "" end
+	text = text:gsub("\r", ""):gsub("!%[[^%]]*%]%([^%)]*%)", ""):gsub("%[([^%]]*)%]%([^%)]*%)", "%1"):gsub("<[^>\n]*>", ""):gsub("%*%*", ""):gsub("`", "")
+	local lines = {}
+	for line in (text .. "\n"):gmatch("(.-)\n") do
+		line = line:gsub("^%s*#+%s*", ""):gsub("^%s*[%*%+]%s+", "- "):gsub("^%s+", ""):gsub("%s+$", "")
+		if line ~= "" then lines[#lines + 1] = line end
+	end
+	return utf8.sub(table.concat(lines, "\n"), 1, 1500)
+end
+
+-- The notice opens together with the window of the toolkit. Whoever is not an admin is told to ask one
+local function sendNews(player)
+	triggerClientEvent(player, "toolkit:news", resourceRoot, available, "v" .. getVersion(), notes, isAdmin(player) and "/" .. COMMAND or false)
+end
+
 local function announce(player)
 	tell(player, "Update available: #FFA500" .. available .. " #FFFFFF(installed: v" .. getVersion() .. "). Install it with #FFA500/" .. COMMAND)
 end
@@ -153,13 +172,14 @@ local function check(player, installNow)
 			return
 		end
 		local known = available == tag
-		available = tag
+		available, notes = tag, toPlainText(release.body)
 		if busy then return end
 		if installNow or AUTO_UPDATE then
 			update(player)
 		elseif not known then
 			for _, other in ipairs(getElementsByType("player")) do
 				if isAdmin(other) then announce(other) end
+				if ready[other] then sendNews(other) end
 			end
 			outputServerLog("[Toolkit] Update available: " .. tag .. ". Install it with " .. COMMAND)
 		end
@@ -184,5 +204,11 @@ addEventHandler("onResourceStart", resourceRoot, function()
 end)
 
 addEventHandler("onPlayerResourceStart", root, function(resource)
-	if resource == getThisResource() and available and isAdmin(source) then announce(source) end
+	if resource ~= getThisResource() then return end
+	ready[source] = true
+	if not available then return end
+	sendNews(source)
+	if isAdmin(source) then announce(source) end
 end)
+
+addEventHandler("onPlayerQuit", root, function() ready[source] = nil end)

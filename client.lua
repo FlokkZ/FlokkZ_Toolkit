@@ -4,6 +4,7 @@ CONFIG = {
 	KEY = "j",                  -- place a marker or open an existing one. The target (Jump, Teleport) is set with the left mouse button
 	MARKER_SIZE = 3,
 	MARKER_COLOR = "#0064DCFF",
+	STOP_COLOR = "#FFD200FF",
 	BACK_COLOR = "#FF5A00FF",
 	TELE_COLOR = "#A03CFFFF",
 	DRIVE_KEY = "num_1",        -- while driving: place an SF point with the current flight path
@@ -36,6 +37,11 @@ KINDS = {
 		fields = {"jumpX", "jumpY", "jumpZ", "jumpHeight", "jumpSpeed", "jumpCurve", "jumpKeep", "jumpAfter", "jumpDone", "jumpLine"},
 		saved = {"jumpX", "jumpY", "jumpZ", "jumpHeight", "jumpSpeed", "jumpCurve", "jumpKeep", "size", "r", "g", "b", "alpha", "visible", "jumpLine", "type", "jumpAfter"},
 		savedMinimum = 13},
+	-- No main tab of its own: it is the subtab "Stop" of Jump and shares the list there
+	stop = {name = "Stop", check = "jumpStop",
+		fields = {"jumpStop", "jumpHold", "jumpDone"},
+		saved = {"size", "r", "g", "b", "alpha", "visible", "type", "jumpHold"},
+		savedMinimum = 7},
 	back = {name = "Backwards", check = "backPower",
 		fields = {"backPower", "jumpDone"},
 		saved = {"backPower", "size", "r", "g", "b", "alpha", "visible", "type"},
@@ -61,7 +67,7 @@ KINDS = {
 
 -- "jump" stands for any marker of this tool in this file, jump.kind tells which function it has
 Jumps = {
-	kind = "jump",  -- open main tab, the key places markers of this kind
+	kind = "jump",  -- open main tab (or "stop"), the key places markers of this kind
 	start = nil,    -- start point has been set, the target is still missing
 	edit = nil,     -- marker opened in the window: {marker, kind, plus the fields from KINDS}
 	retarget = nil, -- a new target is being chosen for this jump
@@ -155,7 +161,7 @@ end
 
 -- Data -----------------------------------------------------------------------------------------
 
--- "jump", "back", "tele", "sf", "blow" or nil for other markers
+-- "jump", "stop", "back", "tele", "sf", "blow" or nil for other markers
 local function getKind(marker)
 	for kind, info in pairs(KINDS) do
 		if getElementData(marker, info.check) then return kind end
@@ -174,6 +180,11 @@ function Jumps.read(marker)
 	local jump = {marker = marker, kind = kind}
 	for _, field in ipairs(KINDS[kind].fields) do
 		jump[field] = tonumber(getElementData(marker, dataName(kind, field)))
+	end
+	if kind == "stop" then
+		jump.jumpHold = jump.jumpHold or 0
+		jump.jumpDone = jump.jumpDone or 0
+		return jump
 	end
 	if kind == "back" then
 		jump.backPower = jump.backPower or 100
@@ -360,6 +371,7 @@ function Jumps.open(marker)
 	Jumps.edit = Jumps.read(marker)
 	local jump = Jumps.edit
 	if not jump then return end
+	lockedClick = nil
 	Jumps.kind = jump.kind
 	readLook(jump)
 	jump.saved = getElementData(marker, "jumpSaved") or nil
@@ -476,7 +488,7 @@ function Jumps.revert()
 	setElementPosition(jump.marker, values[1], values[2], values[3])
 	jump.newPosition = {values[1], values[2], values[3]}
 	Jumps.lookChanged()
-	if jump.kind ~= "back" then Jumps.setLine(jump, line) end
+	if jump.kind ~= "back" and jump.kind ~= "stop" then Jumps.setLine(jump, line) end
 	Jumps.setLocked(jump, true)
 	Panel.refresh()
 	msg("Changes discarded. The marker is back to how it was before editing, and locked.")
@@ -494,6 +506,19 @@ local function createBackwards(x, y, z)
 		size = CONFIG.MARKER_SIZE,
 		color = CONFIG.BACK_COLOR,
 		backPower = 100,
+		jumpDone = 0,
+	}, false)
+end
+
+local function createStop(x, y, z)
+	pending = {x, y, z}
+	exports.editor_main:doCreateElement("marker", "editor_main", {
+		position = {round(x), round(y), round(z)},
+		type = "corona",
+		size = CONFIG.MARKER_SIZE,
+		color = CONFIG.STOP_COLOR,
+		jumpStop = 1,
+		jumpHold = 0,
 		jumpDone = 0,
 	}, false)
 end
@@ -1010,13 +1035,15 @@ local function isOverGUI()
 	return ok and element and true or false
 end
 
--- All markers of this function for the list, sorted by number
+-- All markers of this function for the list, sorted by number. Jumps and stop markers share one list
 function Jumps.list(kind)
 	kind = kind or Jumps.kind
-	local list, title = {}, KINDS[kind].name
+	if kind == "stop" then kind = "jump" end
+	local list = {}
 	for i, marker in ipairs(getMarkers()) do
 		local jump = isElement(marker) and Jumps.read(marker)
-		if jump and jump.kind == kind then
+		if jump and (jump.kind == kind or kind == "jump" and jump.kind == "stop") then
+			local title = KINDS[jump.kind].name
 			local id = getElementID(marker) or ""
 			local number = tonumber(string.match(id, "%((%d+)%)$"))
 			local _, _, _, alpha = getLookColor(marker)
@@ -1026,6 +1053,14 @@ function Jumps.list(kind)
 	end
 	table.sort(list, function(a, b) return a.order < b.order end)
 	return list
+end
+
+-- This marker is highlighted in the list: the one clicked in the editor (a locked one, too), otherwise the one opened in the window
+function Jumps.getMarked()
+	local selected = exports.editor_main:getSelectedElement()
+	if selected and isElement(selected) and getElementType(selected) == "marker" and getKind(selected) then return selected end
+	if lockedClick and isElement(lockedClick.marker) then return lockedClick.marker end
+	return Jumps.edit and Jumps.edit.marker or nil
 end
 
 -- Move the camera in front of the start marker and open it in the window
@@ -1052,9 +1087,16 @@ function Jumps.teleport(marker)
 	Panel.refresh()
 end
 
+-- Ctrl+J: a selected marker opens directly. Otherwise the list comes first, or the settings as long as there is no marker yet
 function Jumps.openList()
 	if not isMapping() then return end
 	if isChoosing() then cancelChoice() end
+	local marker = not Panel.isOpen() and Jumps.getMarked()
+	if marker then
+		Jumps.open(marker)
+		return Panel.showSettings()
+	end
+	if #Jumps.list() == 0 then return Panel.showSettings() end
 	Panel.showList()
 end
 
@@ -1062,7 +1104,10 @@ addCommandHandler("jumps", Jumps.openList)
 addCommandHandler("toolkit", Jumps.openList)
 
 local function onPress()
-	if getKeyState("lctrl") or getKeyState("rctrl") then return Jumps.openList() end
+	if getKeyState("lctrl") or getKeyState("rctrl") then
+		if Panel.isOpen() then return Jumps.close() end
+		return Jumps.openList()
+	end
 	if isChoosing() then return cancelChoice() end
 
 	local marker = pick()
@@ -1071,7 +1116,10 @@ local function onPress()
 	local x, y, z, ground = aim()
 	Jumps.releaseSelection()
 	z = z + (ground and CONFIG.START_ABOVE_GROUND or 0)
-	if Jumps.kind == "back" then
+	if Jumps.kind == "stop" then
+		msg("Stop marker placed. For normal jumps, open the window (Ctrl+J) and choose #FFA500Jump #FFFFFFnext to the tab Stop.")
+		return createStop(x, y, z)
+	elseif Jumps.kind == "back" then
 		msg("Backwards marker placed. The tab at the top of the window (Ctrl+J) decides what #FFA500J #FFFFFFplaces.")
 		return createBackwards(x, y, z)
 	elseif Jumps.kind == "sf" then
@@ -1459,6 +1507,8 @@ addEventHandler("onClientElementSelect", root, function()
 	if getElementType(source) == "marker" and getKind(source) and tonumber(getElementData(source, "jumpDone")) == 1 then
 		lockedClick = {marker = source, time = getTickCount()}
 		cancelEvent()
+	else
+		lockedClick = nil
 	end
 end, true, "high+20")
 
@@ -1551,7 +1601,8 @@ local function drawTeleport(x, y, z, jump, active, hovered)
 	end
 end
 
-local function drawBackwards(jump, x, y, z)
+-- Backwards and Stop: only a caption while the marker is open or invisible
+local function drawSimple(jump, x, y, z, text)
 	local _, _, _, alpha = getMarkerColor(jump.marker)
 	local active = jump == Jumps.edit
 	if alpha > 0 and not active then return end
@@ -1559,7 +1610,7 @@ local function drawBackwards(jump, x, y, z)
 	if alpha == 0 then
 		drawRing(x, y, z - (standsOnGround(getMarkerType(jump.marker)) and 0 or CONFIG.START_ABOVE_GROUND), tocolor(255, 255, 255, 200))
 	end
-	drawText(x, y, z + 1, string.format("Backwards: %.0f %%%s", jump.backPower, alpha == 0 and " (invisible)" or ""))
+	drawText(x, y, z + 1, text .. (alpha == 0 and " (invisible)" or ""))
 end
 
 -- Flight path of the next moments, as it continues after the marker without ground and steering
@@ -1700,7 +1751,9 @@ addEventHandler("onClientRender", root, function()
 			elseif jump and jump.kind == "blow" then
 				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then drawBlow(jump, x, y, z, marker == hovered and foundEnd) end
 			elseif jump and jump.kind == "back" then
-				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then drawBackwards(jump, x, y, z) end
+				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then drawSimple(jump, x, y, z, string.format("Backwards: %.0f %%", jump.backPower)) end
+			elseif jump and jump.kind == "stop" then
+				if getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE then drawSimple(jump, x, y, z, jump.jumpHold > 0 and string.format("Stop: %.4g s", jump.jumpHold) or "Stop") end
 			elseif jump and (isShown(jump) or jump == Jumps.edit) and (getDistanceBetweenPoints3D(cx, cy, cz, x, y, z) < CONFIG.DRAW_DISTANCE
 				or getDistanceBetweenPoints3D(cx, cy, cz, jump.jumpX, jump.jumpY, jump.jumpZ) < CONFIG.DRAW_DISTANCE) then
 				if isShown(jump) and jump.kind == "tele" then

@@ -1,5 +1,5 @@
 <meta>
-	<info name="FlokkZ Toolkit" author="FlokkZ" version="1.4.0" type="script" description="Mapping functions for the MTA map editor in one window: Jump, Backwards, Teleport, SF and Blow" />
+	<info name="FlokkZ Toolkit" author="FlokkZ" version="1.5.0" type="script" description="Mapping functions for the MTA map editor in one window: Jump, Backwards, Teleport, SF and Blow" />
 	<min_mta_version client="1.6.0" server="1.6.0" />
 
 	<script src="server.lua" type="server" />

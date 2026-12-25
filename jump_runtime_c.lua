@@ -6,6 +6,8 @@
 -- jumpAfter = speed after landing in km/h (0 = off), has priority over jumpKeep
 -- Height -1 = boost without jump: a single push from the start marker towards the target, then the car is free right away.
 -- Only the direction of the target counts there, and jumpSpeed 0 means: everyone keeps their own speed
+-- jumpStop = 1: stop marker without a target. The car stands still once and is free again right away,
+-- with jumpHold only after that many seconds
 
 JumpFlight = {}
 
@@ -86,6 +88,9 @@ end
 
 -- Settings of the jump at this marker, nil = normal marker. The jump.lua of a map uses its own list instead
 function JumpFlight.getJump(marker)
+	if tonumber(getElementData(marker, "jumpStop")) == 1 then
+		return {stop = true, hold = tonumber(getElementData(marker, "jumpHold")) or 0}
+	end
 	local x, y, z = tonumber(getElementData(marker, "jumpX")), tonumber(getElementData(marker, "jumpY")), tonumber(getElementData(marker, "jumpZ"))
 	if not (x and y and z) then return nil end
 	return {
@@ -103,6 +108,24 @@ local function stop()
 end
 
 JumpFlight.stop = stop
+
+local held -- car held by a stop marker: {vehicle, left = seconds}
+
+local function release()
+	local vehicle = held and held.vehicle
+	held = nil
+	if vehicle and isElement(vehicle) then setElementFrozen(vehicle, false) end
+end
+
+-- Stop the car, hold = it stays there for this many seconds, in the air as well
+local function halt(vehicle, hold)
+	setElementVelocity(vehicle, 0, 0, 0)
+	setElementAngularVelocity(vehicle, 0, 0, 0)
+	-- If something else already froze the car (countdown, teleport), that also releases it
+	if hold <= 0 or isElementFrozen(vehicle) then return end
+	held = {vehicle = vehicle, left = hold}
+	setElementFrozen(vehicle, true)
+end
 
 local function angleBetween(from, to)
 	return (to - from + math.pi) % (2 * math.pi) - math.pi
@@ -207,6 +230,12 @@ addEventHandler("onClientMarkerHit", root, function(player, matchingDimension)
 	local vehicle = getPedOccupiedVehicle(localPlayer)
 	if not vehicle or getVehicleController(vehicle) ~= localPlayer then return end
 
+	if jump.stop then
+		-- Also in the middle of a jump: this ends the flight
+		stop()
+		return halt(vehicle, jump.hold or 0)
+	end
+
 	if jump.height < 0 then
 		-- Calculated from the marker, so it goes in the same direction for everyone
 		stop()
@@ -229,6 +258,17 @@ addEventHandler("onClientMarkerHit", root, function(player, matchingDimension)
 	}
 	steer()
 end)
+
+addEventHandler("onClientPreRender", root, function(timeSlice)
+	if not held then return end
+	local vehicle = held.vehicle
+	held.left = held.left - timeSlice / 1000
+	if held.left <= 0 or not isElement(vehicle) or getPedOccupiedVehicle(localPlayer) ~= vehicle or isPedDead(localPlayer) or isVehicleBlown(vehicle) then
+		release()
+	end
+end)
+
+addEventHandler("onClientResourceStop", resourceRoot, release)
 
 addEventHandler("onClientPreRender", root, function(timeSlice)
 	if not current then return end
