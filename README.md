@@ -2,7 +2,7 @@
 
 Mapping tool for the MTA:SA map editor. Five functions for DM / race maps in one window, no Lua knowledge needed. The scripts are written into your map automatically when you save it.
 
-- **Jump:** the car flies from a marker to a target you choose. Height, speed, curves and the speed after landing can be adjusted. As a stop marker it simply stops the car, for as long as you want.
+- **Jump:** the car flies from a marker to a target you choose. Height, speed, curves and the speed after landing can be adjusted. As a stop marker it simply stops the car and can hold it for up to 60 seconds.
 - **Backwards:** the marker shoots the car back to where it came from.
 - **Teleport:** the marker moves the car to another place.
 - **SF:** slowbug fix. The marker brings the car back to a recorded flight path and, if you want, to the recorded rotation.
